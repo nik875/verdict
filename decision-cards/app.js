@@ -965,8 +965,8 @@ async function enablePush(btn) {
 }
 
 /* ---------- Burst: gold stars + glints, ~0.5s, plays on the empty table ---------- */
-const BURST_MS = 700;   // the burst + checklist animation
-const RECAP_HOLD = 320; // a beat to take in the list before the next card
+const BURST_MS = 1260;  // the burst + checklist animation
+const RECAP_HOLD = 700; // a beat to take in the list before the next card
 const fx = $('#fx'), ctx = fx.getContext('2d');
 let parts = [], rings = [], flashes = [], fxRaf = null, lastT = 0;
 function sizeFx() {
@@ -980,7 +980,7 @@ function burst(x, y, n = 46, power = 1.45) {
   if (REDUCED) return;
   for (let i = 0; i < n; i++) {
     const a = Math.random() * Math.PI * 2;
-    const sp = power * (0.35 + Math.random() * 0.75);          // px/ms
+    const sp = power * 0.6 * (0.35 + Math.random() * 0.75);          // px/ms
     const star = Math.random() < 0.7;
     parts.push({
       x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 0.08 * power,
@@ -1017,8 +1017,8 @@ function drawFx(t) {
   });
   parts = parts.filter(p => {
     p.life += dt; if (p.life >= p.max) return false;
-    const drag = Math.pow(0.993, dt);                          // fast out, settles quickly
-    p.vx *= drag; p.vy = p.vy * drag + 0.0006 * dt;
+    const drag = Math.pow(0.996, dt);                          // fast out, settles quickly
+    p.vx *= drag; p.vy = p.vy * drag + 0.0004 * dt;
     p.x += p.vx * dt; p.y += p.vy * dt; p.rot += p.vr * dt;
     const k = p.life / p.max;
     ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.rot);
@@ -1183,8 +1183,8 @@ async function recap(chosen) {
   announce('Done: ' + acts.map(x => `${x.who === 'You' ? 'your calendar' : x.who}, ${x.what}`).join('; '));
   burst(r.left - a.left + r.width / 2, r.top - a.top + r.height * 0.45);
   // a light haptic tick as each check lands
-  const ticks = []; acts.forEach((_, i) => { ticks.push(8); if (i < acts.length - 1) ticks.push(110); });
-  setTimeout(() => buzz(ticks), 260);
+  const ticks = []; acts.forEach((_, i) => { ticks.push(8); if (i < acts.length - 1) ticks.push(200); });
+  setTimeout(() => buzz(ticks), 470);
   if (REDUCED) { await wait(900); recapEl.classList.remove('on'); return; }
   await wait(BURST_MS + RECAP_HOLD);
   recapEl.classList.add('out');

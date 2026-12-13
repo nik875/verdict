@@ -348,19 +348,20 @@ button { font: inherit; color: inherit; }
   pointer-events: none; opacity: 0;
 }
 @media (min-width: 760px) and (min-height: 700px) { .recap { top: 54px; bottom: 22px; } }
+.recap { --k: 1.8; }   /* slows the whole completion animation; keep BURST_MS in app.js in step */
 .recap.on { opacity: 1; }
 .recap.out { opacity: 0; transform: translateY(-6px); transition: opacity .18s, transform .18s; }
 .recap ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 16px; width: 100%; max-width: 360px; }
 .recap li {
   display: grid; grid-template-columns: 30px 1fr; gap: 14px; align-items: start;
   opacity: 0; transform: translateY(10px) scale(.98);
-  animation: rcIn .32s cubic-bezier(.2,.8,.2,1) forwards;
-  animation-delay: calc(var(--i) * 110ms + 60ms);
+  animation: rcIn calc(.32s * var(--k)) cubic-bezier(.2,.8,.2,1) forwards;
+  animation-delay: calc((var(--i) * 110ms + 60ms) * var(--k));
 }
 @keyframes rcIn { to { opacity: 1; transform: none; } }
 .rc-check svg { width: 30px; height: 30px; display: block; fill: none; stroke-linecap: round; stroke-linejoin: round; }
-.rc-check circle { stroke: var(--gold-hi); stroke-width: 1.6; stroke-dasharray: 66; stroke-dashoffset: 66; fill: rgba(239,213,143,0); animation: rcRing .3s ease-out forwards, rcFill .25s ease-out forwards; animation-delay: calc(var(--i) * 110ms + 140ms), calc(var(--i) * 110ms + 380ms); }
-.rc-check path { stroke: var(--gold-hi); stroke-width: 2.4; stroke-dasharray: 18; stroke-dashoffset: 18; animation: rcDraw .2s ease-out forwards, rcInk .25s ease-out forwards; animation-delay: calc(var(--i) * 110ms + 300ms), calc(var(--i) * 110ms + 380ms); }
+.rc-check circle { stroke: var(--gold-hi); stroke-width: 1.6; stroke-dasharray: 66; stroke-dashoffset: 66; fill: rgba(239,213,143,0); animation: rcRing calc(.3s * var(--k)) ease-out forwards, rcFill calc(.25s * var(--k)) ease-out forwards; animation-delay: calc((var(--i) * 110ms + 140ms) * var(--k)), calc((var(--i) * 110ms + 380ms) * var(--k)); }
+.rc-check path { stroke: var(--gold-hi); stroke-width: 2.4; stroke-dasharray: 18; stroke-dashoffset: 18; animation: rcDraw calc(.2s * var(--k)) ease-out forwards, rcInk calc(.25s * var(--k)) ease-out forwards; animation-delay: calc((var(--i) * 110ms + 300ms) * var(--k)), calc((var(--i) * 110ms + 380ms) * var(--k)); }
 @keyframes rcRing { to { stroke-dashoffset: 0; } }
 @keyframes rcFill { to { fill: rgba(239,213,143,1); } }
 @keyframes rcDraw { to { stroke-dashoffset: 0; } }
