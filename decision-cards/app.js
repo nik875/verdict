@@ -1643,6 +1643,28 @@ function tutScreen(html, button) {
     el.classList.add('out'); setTimeout(() => el.remove(), 260); resolve();
   }, { once: true }));
 }
+// the opening: big centered lines that fade in one at a time, then Start. A tap shows the rest at once.
+function tutIntro() {
+  const lines = ['Welcome to Verdict!', 'Each card is a decision waiting on you.',
+    'Your <em>verdict</em> is sent instantly to the right people.'];
+  const el = document.createElement('section');
+  el.className = 'tut-intro';
+  el.setAttribute('role', 'dialog');
+  el.setAttribute('aria-label', 'Welcome to Verdict');
+  el.innerHTML = `<div class="ti-lines">${lines.map((t, i) => i ? `<p class="ti-line" style="--d:${0.5 + i * 1.5}s">${t}</p>`
+    : `<h1 class="ti-line" style="--d:.3s">${t}</h1>`).join('')}</div>
+    <button class="setup-primary ti-go" type="button" style="--d:${0.5 + lines.length * 1.5}s">Start</button>`;
+  app.appendChild(el);
+  el.addEventListener('pointerdown', e => { if (!e.target.closest('button')) el.classList.add('all'); });
+  const b = $('.ti-go', el);
+  let ready = REDUCED;   // Start works once it has faded in; a tap before that just shows everything
+  b.addEventListener('animationend', () => { ready = true; b.focus(); }, { once: true });
+  return new Promise(resolve => b.addEventListener('click', function go() {
+    if (!ready) { el.classList.add('all'); return; }
+    b.removeEventListener('click', go);
+    el.classList.add('out'); setTimeout(() => el.remove(), 500); resolve();
+  }));
+}
 let tutoring = false;
 window.runTutorial = async function runTutorial({ setup = false } = {}) {
   if (tutoring) return;
@@ -1665,9 +1687,7 @@ window.runTutorial = async function runTutorial({ setup = false } = {}) {
   const skipped = new Promise(r => { skip = r; });
   $('.tut-skip', bar).onclick = () => skip('skip');
   try {
-    const go = await Promise.race([skipped, tutScreen(`
-      <h1>Welcome to Verdict!</h1>
-      <p class="setup-lede">Each card is a decision waiting on you. Your verdict is sent instantly to the right people.</p>`, 'Start')]);
+    const go = await Promise.race([skipped, tutIntro()]);
     if (go === 'skip') return;
     const c = makeCard('decision', TUT_CARD);
     c.slot.classList.add('tut');
@@ -1690,7 +1710,7 @@ window.runTutorial = async function runTutorial({ setup = false } = {}) {
   } finally {
     bar.remove(); coachEl.remove(); coachEl = null;
     table.querySelectorAll('.slot:not(.deck-slot)').forEach(el => el.remove());
-    app.querySelectorAll('.tut-screen').forEach(el => el.remove());
+    app.querySelectorAll('.tut-screen, .tut-intro').forEach(el => el.remove());
     app.classList.remove('in-tutorial');
     S = { ...S, tutorial: false, active: null, locked: true };
     tutoring = false;

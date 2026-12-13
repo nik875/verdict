@@ -112,3 +112,32 @@ a.conn:active { opacity: .8; }
 @keyframes arrowR { 50% { transform: translateX(6px); } }
 @media (prefers-reduced-motion: reduce) { .coach-arrow { animation: none !important; } }
 .acct-tut { margin-top: 0; background: none; border: 1px solid #2c3038; color: var(--ivory); }
+
+/* Tutorial opening (app.js tutIntro): centered lines that rise out of a soft blur, one at a time. */
+.tut-intro {
+  position: absolute; inset: 0; z-index: 50;
+  display: flex; flex-direction: column; justify-content: center; align-items: center;
+  padding: max(28px, env(safe-area-inset-top)) 28px max(24px, env(safe-area-inset-bottom));
+  background: radial-gradient(ellipse 120% 70% at 50% 42%, #1c1f26 0%, #121419 50%, var(--bg-3) 100%);
+  color: var(--ivory); text-align: center;
+  transition: opacity .5s var(--ease-out), transform .5s var(--ease-out);
+}
+.tut-intro.out { opacity: 0; transform: scale(1.04); pointer-events: none; }
+.ti-lines { text-wrap: balance; flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 26px; max-width: 340px; }
+.ti-line { margin: 0; opacity: 0; animation: tiIn 1.2s var(--ease-out) var(--d) forwards; }
+.tut-intro h1.ti-line { font: 600 42px/1.08 var(--sans); letter-spacing: -.025em; margin-bottom: 10px; }
+.tut-intro p.ti-line { font: 500 25px/1.32 var(--sans); letter-spacing: -.012em; color: rgba(251,247,238,.74); }
+.ti-line em { font-style: normal; color: var(--gold-hi); }
+.ti-go {
+  flex: none; margin-top: 0; opacity: 0;
+  animation: tiGo .8s var(--ease-out) var(--d) forwards;
+}
+.tut-intro.all .ti-line, .tut-intro.all .ti-go { animation-delay: 0s; animation-duration: .35s; }
+@keyframes tiIn {
+  from { opacity: 0; transform: translateY(18px); filter: blur(10px); }
+  to { opacity: 1; transform: none; filter: blur(0); }
+}
+@keyframes tiGo { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .ti-line, .ti-go { animation: none; opacity: 1; }
+}
