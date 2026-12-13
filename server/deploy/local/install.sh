@@ -63,6 +63,10 @@ else
   echo "$REF" > "$VH/app.new/VERSION"
 fi
 [ -f "$VH/app.new/server/app/api.py" ] || { echo "that download isn't Verdict" >&2; exit 1; }
+# Only what this install runs. Not the developer's scripts (serve-main.sh: an open, sign-in-free dev server), nor the
+# hosted server's deploy kit (its every-30-seconds auto-update timer): nothing here updates itself or listens publicly
+find "$VH/app.new/server/deploy" -mindepth 1 -maxdepth 1 ! -name local -exec rm -rf {} +
+rm -rf "$VH/app.new/scripts" "$VH/app.new/.github" "$VH/app.new/.claude"
 
 # ---- 2. Python (uv brings its own, so no Xcode or Homebrew is needed) ------------------------------------------------
 if ! command -v uv >/dev/null; then

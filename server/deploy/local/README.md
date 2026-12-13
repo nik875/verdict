@@ -76,9 +76,18 @@ to Home Screen, notifications.
   Slack", and one tap copies the text and opens that conversation in Slack.
 - Google is off (`GOOGLE=off`): no Gmail or Calendar.
 
+## What runs, and what doesn't
+
+Three login items and nothing else: the server (bound to `127.0.0.1:8765`, sign-in required, no simulation panel),
+the tunnel (an outbound connection to Cloudflare; nothing listens on the network), and `caffeinate`. The install
+leaves out the parts of the repo that don't belong on someone's own computer: `scripts/` (including
+`serve-main.sh`, the developer's sign-in-free dev server that listens on all interfaces) and the hosted server's
+deploy kit (`server/deploy/*` other than `local/`, including the timer that pulls `main` every 30 seconds). Check
+with `launchctl list | grep verdict` and `lsof -nP -iTCP -sTCP:LISTEN | grep -i python` (only `127.0.0.1:8765`).
+
 ## Updates
 
-Nothing updates on its own. `verdict update` installs the latest `main` (or `verdict update <tag>`), keeping the data
+Nothing updates on its own: no timer, no pulling. `verdict update` installs the latest `main` (or `verdict update <tag>`), keeping the data
 and settings; `verdict rollback` puts the previous release back.
 
 ## Testing without Cloudflare or Claude
