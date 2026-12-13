@@ -359,6 +359,10 @@ def test_slack_manifest_matches_the_routes():
     assert m['oauth_config']['scopes']['user'] == routes.SLACK_USER_SCOPES
     assert m['settings']['event_subscriptions']['request_url'] == 'https://v.test/slack/events'
     assert not m['settings']['token_rotation_enabled']
+    assert 'bot' not in m['oauth_config']['scopes'] and 'features' not in m      # SLACK_SEND=user: no bot at all
+    b = check.slack_manifest('https://v.test/', 'bot')
+    assert b['oauth_config']['scopes'] == routes.slack_scopes('bot')               # what the OAuth URL asks for
+    assert 'im:write' in b['oauth_config']['scopes']['bot'] and b['features']['bot_user']
 
 
 
