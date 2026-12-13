@@ -236,3 +236,27 @@ def test_transcribe_reports_provider_failure(env, monkeypatch):
     monkeypatch.setattr(T, 'transcribe', broken)
     r = client.post(f"/api/cards/{c['id']}/transcribe", content=b'\0' * 400, headers={'content-type': 'audio/webm'})
     assert r.status_code == 502 and 'bad key' in r.json()['detail']
+
+
+def test_ask_chat_is_kept_acts_like_the_mic_and_feeds_the_mic(env):
+    sim, client = env
+    ch, c = _ask(sim, client)
+    cid = c['id']
+    assert client.get(f'/api/cards/{cid}/chat').json() == {'turns': []}
+    r = client.post(f'/api/cards/{cid}/ask', json={'question': 'Who is this?'}).json()
+    assert r['act'] is False and r['answer']
+    # an instruction isn't answered: the phone drafts it through /revise, as from the mic, and it isn't logged twice
+    assert client.post(f'/api/cards/{cid}/ask', json={'question': 'tell them yes'}).json() == {'act': True}
+    assert [t['kind'] for t in client.get(f'/api/cards/{cid}/chat').json()['turns']] == ['ask']
+    client.post(f'/api/cards/{cid}/revise', json={'transcript': 'tell them yes'})
+    ask, do = client.get(f'/api/cards/{cid}/chat').json()['turns']
+    assert ask == {'kind': 'ask', 'q': 'Who is this?', 'a': r['answer']}
+    assert do['kind'] == 'do' and do['q'] == 'tell them yes' and do['a']
+    # the chat so far is in what the mic (and the next question) sees
+    client.post(f'/api/cards/{cid}/revise', json={'transcript': 'actually say no'})
+    voice = [x for x in sim.app.llm.calls if x['kind'] == 'voice'][-1]['user']
+    assert 'CHAT SO FAR:' in voice and 'Chris: Who is this?' in voice and 'Chris (instruction): tell them yes' in voice
+    assert voice.index('CHAT SO FAR:') < voice.index('TRANSCRIPT:') and 'actually say no' not in voice.split('TRANSCRIPT:')[0]
+    client.post(f'/api/cards/{cid}/ask', json={'question': 'What did I say?'})
+    ask = [x for x in sim.app.llm.calls if x['kind'] == 'ask'][-1]['user']
+    assert 'Chris (instruction): actually say no' in ask

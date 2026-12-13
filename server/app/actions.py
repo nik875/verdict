@@ -247,6 +247,7 @@ class Actions:
                 lines += [f"  - {a['verb']} {a['to']}: \"{a['text']}\"" for a in json.loads(p['actions'])]
         msgs = card_messages(self.db, card['id'])[-12:]
         lines += ['', 'CONVERSATION:'] + [fmt(m) for m in msgs]
+        lines += self._chat_lines(card['id'])
         lines += ['', 'TRANSCRIPT:', transcript.strip()]
         return '\n'.join(lines)
 
@@ -261,15 +262,40 @@ class Actions:
         self.db.x('INSERT INTO proposals(id, card_id, base, transcript, summary, actions, clarify, created_ts) '
                   'VALUES(?,?,?,?,?,?,?,?)', (pid, card_id, base, transcript.strip(), out.get('summary') or '',
                                               json.dumps(actions), out.get('clarify'), iso(self._now())))
+        self._log(card_id, 'do', transcript.strip(), out.get('summary') or '', pid)
         return {'id': pid, 'summary': out.get('summary') or '', 'clarify': out.get('clarify'), 'actions': actions,
                 'transcript': transcript.strip()}
+
+    # ---- the card's chat: "?" questions and every instruction, seen by both the ask and the voice model ------------
+    CHAT_TURNS = 12        # earlier turns shown to the model
+
+    def _log(self, card_id: str, kind: str, q: str, a: str | None, proposal_id: str | None = None):
+        self.db.x('INSERT INTO chat(card_id, kind, q, a, proposal_id, ts) VALUES(?,?,?,?,?,?)',
+                  (card_id, kind, q, a, proposal_id, iso(self._now())))
+
+    def chat(self, card_id: str) -> dict:
+        self._card(card_id, None)
+        rows = self.db.all('SELECT kind, q, a FROM chat WHERE card_id=? ORDER BY id', (card_id,))
+        return {'turns': rows}
+
+    def _chat_lines(self, card_id: str) -> list[str]:
+        rows = self.db.all('SELECT kind, q, a FROM chat WHERE card_id=? ORDER BY id DESC LIMIT ?',
+                           (card_id, self.CHAT_TURNS))[::-1]
+        if not rows:
+            return []
+        out = ['', 'CHAT SO FAR:']
+        for t in rows:
+            if t['kind'] == 'do':
+                out += [f"Chris (instruction): {t['q']}", f"Drafted for him to review: {t['a'] or '(nothing)'}"]
+            else:
+                out += [f"Chris: {t['q']}", f"You: {t['a'] or ''}"]
+        return out
 
     # ---- ask: the "?" chat ------------------------------------------------------------------------------------------
     ASK_THREAD_N = 40      # earlier messages from the card's own conversation
     ASK_ELSEWHERE_N = 20   # recent messages from the same people in other conversations
-    ASK_TURNS = 10         # earlier questions and answers kept
 
-    def ask_input(self, card: dict, question: str, history: list[dict]) -> str:
+    def ask_input(self, card: dict, question: str) -> str:
         c, src = card['content'], card['content']['source']
         msgs = card_messages(self.db, card['id'])
         first = msgs[0]['ts'] if msgs else card.get('opened_ts') or iso(self._now())
@@ -297,21 +323,24 @@ class Actions:
             if other:
                 lines += ['', 'ELSEWHERE:'] + [f"({m['conv_title']}) {fmt(m, 500)}" for m in other]
             lines += ['', 'PEOPLE:'] + [people_line(self.db, n, first) for n in senders]
-        if history:
-            lines += ['', 'CHAT SO FAR:']
-            for t in history[-self.ASK_TURNS:]:
-                lines += [f"Chris: {t.get('q', '').strip()}", f"You: {t.get('a', '').strip()}"]
+        lines += self._chat_lines(card['id'])
         lines += ['', 'QUESTION:', question.strip()]
         return '\n'.join(lines)
 
-    def ask(self, card_id: str, question: str, history: list[dict] | None = None) -> dict:
-        """Answer a question about the card from its messages. Changes nothing."""
+    def ask(self, card_id: str, question: str) -> dict:
+        """Answer a question about the card from its messages, and keep it in the card's chat. An instruction instead
+        comes back as {act: true}: the phone then drafts it through /revise, exactly as from the mic."""
         card = self._card(card_id, None)
         if not question or not question.strip():
             raise ActionError(400, 'empty question')
-        out = self.llm.call(C.ASK_SYSTEM, self.ask_input(card, question, history or []), C.ASK_SCHEMA,
-                            model=self.voice_model)
-        return {'answer': (out.get('answer') or '').strip() or "I couldn't find an answer in the messages."}
+        out = self.llm.call(C.ASK_SYSTEM, self.ask_input(card, question), C.ASK_SCHEMA, model=self.voice_model)
+        if out.get('act') and card['state'] in ('open', 'withdrawn'):
+            return {'act': True}
+        answer = (out.get('answer') or '').strip() or (
+            "This one is already closed, so there's nothing to send from here." if out.get('act')
+            else "I couldn't find an answer in the messages.")
+        self._log(card_id, 'ask', question.strip(), answer)
+        return {'act': False, 'answer': answer}
 
     # ---- later -------------------------------------------------------------------------------------------------------
     def _block_description(self, card: dict) -> str:

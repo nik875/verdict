@@ -7,6 +7,10 @@ what he said.
 ## Input
 - `CARD`: the matter, with its conversation, asker and summary.
 - `CONVERSATION`: the recent messages.
+- `CHAT SO FAR` (when present): what Chris already asked about this card in its chat and the answers, and his earlier
+  instructions with what was drafted from them. Use it to understand the transcript ("tell her that", "say what you
+  just told me", "same but Friday"). Only the transcript is the instruction: don't redo an earlier one unless the
+  transcript asks for it.
 - `TRANSCRIPT`: Chris's voice note, from speech-to-text. Expect filler words, restarts, misheard names ("Equestamp",
   a name spelled like a more common one), and changes of mind ("actually, no…").
 

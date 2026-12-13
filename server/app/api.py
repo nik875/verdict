@@ -57,7 +57,7 @@ class Decide(BaseModel):
 
 class Ask(BaseModel):
     question: str
-    history: list[dict] = []          # earlier turns of this chat: [{q, a}]
+    history: list[dict] = []          # ignored: the chat is kept on the server (older phones still send it)
 
 
 class Revise(BaseModel):
@@ -243,7 +243,11 @@ def create_app(sim=None, ticker: bool = True, signing_secret: str | None = None,
 
     @api.post('/api/cards/{cid}/ask')
     def ask(cid: str, body: Ask):
-        return run(S().actions.ask, cid, body.question, body.history)
+        return run(S().actions.ask, cid, body.question)
+
+    @api.get('/api/cards/{cid}/chat')
+    def chat(cid: str):
+        return run(S().actions.chat, cid)
 
     @api.post('/api/cards/{cid}/transcribe')
     async def transcribe(cid: str, request: Request):

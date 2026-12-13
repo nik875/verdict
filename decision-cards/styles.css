@@ -734,6 +734,7 @@ button { font: inherit; color: inherit; }
 .ask-log .a { align-self: flex-start; max-width: 92%; padding: 8px 12px; border-radius: 14px 14px 14px 4px; background: rgba(0,0,0,.045); color: var(--ink); white-space: pre-wrap; user-select: text; -webkit-user-select: text; }
 .ask-log .q:first-child { margin-top: auto; }
 .ask-log .a.err { color: var(--muted); font-style: italic; }
+.ask-log .a.did { color: var(--muted); }
 .ask-log .a.pending { display: flex; gap: 4px; padding: 12px 14px; }
 .ask-log .a.pending i { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); animation: askdot 1s infinite; }
 .ask-log .a.pending i:nth-child(2) { animation-delay: .15s; } .ask-log .a.pending i:nth-child(3) { animation-delay: .3s; }

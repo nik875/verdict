@@ -60,6 +60,14 @@ CREATE TABLE IF NOT EXISTS proposals (
   summary TEXT, actions TEXT NOT NULL, clarify TEXT, created_ts TEXT NOT NULL
 );
 
+-- the card's chat: questions from the "?" chat (ask) and instructions from the mic, keyboard or chat (do)
+CREATE TABLE IF NOT EXISTS chat (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, card_id TEXT NOT NULL,
+  kind TEXT NOT NULL,             -- ask | do
+  q TEXT NOT NULL, a TEXT, proposal_id TEXT, ts TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS chat_card ON chat(card_id, id);
+
 CREATE TABLE IF NOT EXISTS decisions (
   id TEXT PRIMARY KEY, card_id TEXT NOT NULL, choice TEXT NOT NULL, label TEXT,
   status TEXT NOT NULL,           -- pending | done | failed | undone

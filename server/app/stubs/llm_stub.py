@@ -7,6 +7,8 @@ end to end without spending anything. It is not meant to be good, only predictab
   placeholder.
 - route: new messages join the newest open card in the conversation; otherwise the newest card of any state (a
   question on a decided card needs a new decision); otherwise none.
+- ask (the "?" chat): a message starting with an instruction verb ("tell", "send", "reply", ...) is an act; anything
+  else gets a canned answer.
 - voice: "tell/ask <Name> ..." messages that person on Slack; anything else replies to the asker. "do nothing" or
   "I'll handle it" gives no actions.
 """
@@ -19,6 +21,7 @@ from ..identity import assistant, roster
 ASK = re.compile(r'\?|\b(can you|could you|please|approve|need you|let me know|thoughts|okay to|ok to)\b', re.I)
 RESOLVED = re.compile(r'\b(never ?mind|all sorted|handled it|it\'?s handled|no longer needed|resolved)\b', re.I)
 LINE = re.compile(r'^\[(?P<id>[^\]]+)\] (?P<when>\S+ \S+) (?P<who>[^:]+): (?P<body>.*)$')
+DO = re.compile(r'(tell|ask|send|reply|say|go with|decline|accept|schedule|block|do nothing|i\'?ll handle it)\b', re.I)
 FILLER = re.compile(r'\b(um+|uh+|like|yeah so|you know)\b[,]?\s*', re.I)
 
 
@@ -78,7 +81,9 @@ class StubLLM:
         if kind == 'review': return {'problems': []}   # the stub's cards pass the second reader
         if kind == 'ask':
             q = user.rsplit('QUESTION:', 1)[-1].strip()
-            return {'answer': f'stub: the messages don\'t say ({q[:60]})'}
+            if DO.match(q):
+                return {'act': True, 'answer': ''}
+            return {'act': False, 'answer': f'stub: the messages don\'t say ({q[:60]})'}
         raise ValueError('StubLLM: unknown schema')
 
     # ---- route ------------------------------------------------------------------------------------------------------

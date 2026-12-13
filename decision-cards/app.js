@@ -896,8 +896,11 @@ async function submitCompose() {
   }
   const { c, src } = C;
   closeCompose();
+  instruct(c, src, text);
+}
+// a typed instruction (keyboard or the ? chat): identical to a voice note from here, drafting, then the proposal card
+async function instruct(c, src, text) {
   S.locked = true;
-  // identical to a voice note from here: drafting, then the proposal card
   listenText.innerHTML = text.split(/\s+/).map(w => `<span class="w">${esc(w)}</span>`).join(' ');
   listenLabel.textContent = 'Drafting';
   listenEl.classList.add('on', 'drafting');
@@ -915,7 +918,9 @@ table.addEventListener('click', e => {
   const owner = [S.wild, S.active].find(x => x && x.slot.contains(k));
   if (k && owner) openCompose(owner);
 });
-/* ---------- Ask: questions about the card, answered from its messages. Typed, or held mic. Changes nothing. ---------- */
+/* ---------- Ask: the card's chat. A question is answered from its messages; an instruction is drafted exactly as from
+   the card's mic. Typed, or held mic. The chat is kept on the server, per card, and the mic and keyboard see it too. ---------- */
+const CHATS = {};   // card id -> turns [{kind: 'ask'|'do', q, a, err?}], as last loaded
 const askEl = $('#askchat'), askLog = $('#askLog'), askInput = $('#askInput'), askMicBtn = $('#askMic');
 let Q = null;   // { c, busy, rec }
 function openAsk(c) {
@@ -923,7 +928,8 @@ function openAsk(c) {
   if (c.teaching) stopTeach(c);
   S.locked = true;
   Q = { c };
-  c.askLog = c.askLog || [];
+  CHATS[c.d.id] = CHATS[c.d.id] || [];
+  loadChat(c);
   $('#askCtx').innerHTML = `<div class="tag">Ask about this</div><h2 class="title">${esc(c.d.title)}</h2>`;
   renderAsk();
   askInput.value = '';
@@ -936,10 +942,21 @@ function openAsk(c) {
   askInput.focus({ preventScroll: true });
   syncAsk();
 }
+async function loadChat(c) {
+  const id = c.d.id;
+  try {
+    const turns = (await api(`/api/cards/${id}/chat`)).turns || [];
+    const local = CHATS[id] || [];
+    // keep a question still waiting (or one that failed) after what the server has
+    CHATS[id] = [...turns, ...local.filter(t => t.a == null || t.err)];
+  } catch (_) { return; }
+  if (Q && Q.c.d.id === id) renderAsk();
+}
 function renderAsk() {
-  const log = Q.c.askLog;
-  askLog.innerHTML = (log.length ? '' : `<p class="ask-hint">Who someone is, what was said before, what an option would send. Answers come from the messages.</p>`)
+  const log = CHATS[Q.c.d.id] || [];
+  askLog.innerHTML = (log.length ? '' : `<p class="ask-hint">Ask who someone is, what was said before, what an option would send. Or say what to do, as you would on the mic.</p>`)
     + log.map(t => `<div class="q">${esc(t.q)}</div>${t.a == null ? '<div class="a pending"><i></i><i></i><i></i></div>'
+      : t.kind === 'do' ? `<div class="a did">Drafted: ${esc(t.a || 'nothing to send')}</div>`
       : `<div class="a${t.err ? ' err' : ''}">${esc(t.a)}</div>`}`).join('');
   askLog.scrollTop = askLog.scrollHeight;
 }
@@ -959,15 +976,26 @@ function syncAsk() {
 async function sendAsk(text) {
   text = (text ?? askInput.value).trim();
   if (!Q || Q.busy || !text) return;
-  const q = Q, c = q.c, turn = { q: text, a: null };
-  const history = c.askLog.filter(t => t.a != null && !t.err).map(({ q, a }) => ({ q, a }));
-  c.askLog.push(turn);
+  const q = Q, c = q.c, turn = { kind: 'ask', q: text, a: null };
+  CHATS[c.d.id].push(turn);
   askInput.value = '';
   q.busy = true; syncAsk(); renderAsk();
-  try { turn.a = (await api(`/api/cards/${c.d.id}/ask`, { question: text, history })).answer; }
-  catch (e) { turn.a = `Couldn’t answer: ${e.message}`; turn.err = true; }
+  let r;
+  try { r = await api(`/api/cards/${c.d.id}/ask`, { question: text }); }
+  catch (e) { r = { answer: `Couldn’t answer: ${e.message}` }; turn.err = true; }
   q.busy = false;
-  if (Q === q) { syncAsk(); renderAsk(); }
+  const here = () => Q && Q.c.d.id === c.d.id;   // this card's chat is (still, or again) open
+  if (r.act) {
+    // an instruction: the same as saying it on the card's mic. The draft (and this turn) come back with the chat next time.
+    const log = CHATS[c.d.id], i = log.indexOf(turn);
+    if (i >= 0) log.splice(i, 1);
+    if (here()) closeAsk();
+    if (!S.locked && (S.wild || S.active) === c) instruct(c, voiceSource(c), text);
+    else toast('The chat closed before that was drafted. Say it again.');
+    return;
+  }
+  turn.a = r.answer;
+  if (here()) { syncAsk(); renderAsk(); }
 }
 // the chat's mic: hold to ask out loud; the clip is transcribed like the card's mic, then asked
 async function startAskRec() {
@@ -990,7 +1018,7 @@ function stopAskRec(cancel) {
   if (!rec) return;
   rec.holding = false;
   askMicBtn.classList.remove('holding');
-  askInput.placeholder = 'Ask a question';
+  askInput.placeholder = 'Ask, or say what to do';
   if (cancel || !rec.mr || performance.now() - rec.t0 < 450) {
     if (rec.mr && rec.mr.state !== 'inactive') { rec.mr.onstop = null; rec.mr.stop(); }
     rec.stream?.getTracks().forEach(t => t.stop());
@@ -1013,7 +1041,7 @@ async function askTranscribe(rec, blob) {
   } catch (e) { toast(`Couldn’t transcribe that: ${e.message}`); }
   if (Q !== q) return;
   q.rec = null;
-  askInput.placeholder = 'Ask a question';
+  askInput.placeholder = 'Ask, or say what to do';
   if (text) sendAsk(text); else if (!askInput.value) toast('Didn’t catch that. Hold the mic while you ask.');
 }
 askInput.addEventListener('input', syncAsk);

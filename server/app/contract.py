@@ -58,5 +58,6 @@ ROUTE_VERSION, ROUTE_SYSTEM, ROUTE_SCHEMA = _stream['ROUTE_VERSION'], _stream['R
 VOICE_SYSTEM, VOICE_SCHEMA = _voice['VOICE_SYSTEM'], _voice['VOICE_SCHEMA']
 # the "?" chat: questions about a card, answered from its messages
 ASK_SYSTEM = open(os.path.join(EVAL, 'pipeline', 'ask.md')).read().replace('{ROSTER}', ROSTER)
-ASK_SCHEMA = {'type': 'object', 'additionalProperties': False, 'required': ['answer'],
-              'properties': {'answer': {'type': 'string'}}}
+# act: his message is an instruction, drafted exactly as if he'd said it on the card's mic (answer is then empty)
+ASK_SCHEMA = {'type': 'object', 'additionalProperties': False, 'required': ['act', 'answer'],
+              'properties': {'act': {'type': 'boolean'}, 'answer': {'type': 'string'}}}

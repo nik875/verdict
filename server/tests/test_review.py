@@ -123,11 +123,12 @@ def test_ask_answers_from_the_card_messages(sim):
     from app.stubs.llm_stub import StubLLM
     cid = next(c for c in sim.cards(state='open'))['id']
     llm = sim.actions.llm = StubLLM()
-    out = sim.actions.ask(cid, 'Who is she?', [{'q': 'What is this about?', 'a': 'A press call.'}])
-    assert out['answer'].startswith('stub:')
+    sim.actions.ask(cid, 'What is this about?')
+    out = sim.actions.ask(cid, 'Who is she?')
+    assert out['answer'].startswith('stub:') and out['act'] is False
     user = llm.calls[-1]['user']
     assert 'CARD:' in user and 'THIS CONVERSATION:' in user and 'QUESTION:\nWho is she?' in user
-    assert 'Chris: What is this about?\nYou: A press call.' in user
+    assert "Chris: What is this about?\nYou: stub: the messages don't say (What is this about?)" in user
 
 
 def test_send_to_someone_unknown_is_sent_back_with_the_reason(sim):
