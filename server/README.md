@@ -65,8 +65,8 @@ Environment variables:
 Dev mode (the simulation):
 
 - `SIM_START`: ISO start time of the simulated clock. Defaults to Thu Dec 10 2026, 08:00 Central.
-- `SIM_SPEED`: how fast the clock runs (1 = real time).
-- `SIM_PAUSED=1`: the clock moves only through `POST /api/sim`.
+  The clock is always paused: it moves only when the simulation panel steps it (`/api/sim/*`), so the model runs only
+  for what you step into.
 - `JIT_BUFFER` (default 3): cards are framed just in time. The model runs only while fewer than this many cards are
   open, oldest batch first, one batch per tick; the rest wait unframed. `0` frames every batch as it closes.
 - `PUSH=off`: no Web Push. Otherwise VAPID keys are created in `data/vapid`.

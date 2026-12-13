@@ -2,7 +2,7 @@
 
 - **dev** (`python -m app --dev`, or `DEV=1`): the simulation. Historical stubs, the stub model (or LLM=claude), a
   simulated clock, the simulation controls, and the phone frame on a desktop browser. No sign-in and no setup screens.
-  Env: SIM_START (ISO, default Thu Dec 10 08:00 CT), SIM_SPEED (default 1), SIM_PAUSED (1 to start paused).
+  Env: SIM_START (ISO, default Thu Dec 10 08:00 CT). The clock is paused: only the simulation panel moves it.
 - **live** (the default; production): real Slack and Google through the accounts Chris connects, the real clock, a
   SQLite file, the sign-in page (app/auth.py: AUTH_USERS_FILE and SESSION_SECRET, or every request gets 503) and the
   setup sequence on first sign-in (app/live/routes.py). The page is the plain full-screen PWA; there is no /api/sim.
@@ -107,8 +107,8 @@ def create_app(sim=None, ticker: bool = True, signing_secret: str | None = None,
                 from .push import WebPushSender
                 sender = WebPushSender(str(DATA_DIR / 'vapid'))
             from .claude_cli import from_env
-            state['sim'] = SimApp(env_start, speed=float(os.environ.get('SIM_SPEED', '1')),
-                                  paused=os.environ.get('SIM_PAUSED') == '1', push_sender=sender, llm=from_env(),
+            # paused: the simulation panel is the only thing that moves the clock (and so the only cause of model calls)
+            state['sim'] = SimApp(env_start, paused=True, push_sender=sender, llm=from_env(),
                                   jit=int(os.environ.get('JIT_BUFFER', '3')) or None)
         return state['sim']
 
