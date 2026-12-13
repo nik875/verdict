@@ -9,10 +9,14 @@ would make him go and read the messages before he could decide:
 - a reference to something earlier that the card doesn't explain ("after Tuesday's post", "as discussed", "that sense");
 - an ask that is vague: who wants what from him, and what he is being asked to decide, should be plain;
 - options whose label or sends don't match the summary, or that he couldn't tell apart;
-- a summary that recites the messages instead of saying what the decision is.
+- a summary that recites the messages instead of saying what the decision is;
+- a paraphrase that could be read two ways ("not give anything away" could mean a donation); ask for the exact words
+  in quotes.
 
 Don't flag:
 - what any reader would know: well-known companies, publications, ordinary words;
+- AI, ML and AI safety terms (neuralese, misalignment, evals, RLHF, scheming): Chris is an AI safety expert who runs
+  an AI evaluation company;
 - people listed under PEOPLE CHRIS KNOWS WELL, nor his own company (EquiStamp) or channels named for it;
 - what the card leaves out: a deadline, a format, the content of questions or documents, more background. Flag only
   what the card refers to but leaves unexplained, where a few words saying who or what it is would fix it. The card is

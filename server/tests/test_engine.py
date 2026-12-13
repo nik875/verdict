@@ -47,6 +47,12 @@ def test_resolve_order(sim):
         if len(hits) == 1 and not _slack_person(conn, EQ, row['sender']):
             r = resolve(sim.db, conn, ctx, {'verb': 'email', 'to': row['sender'], 'text': 'x'})
             assert r['target'] == {'type': 'email', 'to': hits.pop(), 'subject': ctx.get('conv_title') or ''}
+    # "A & B" is one message to a new group chat with both of them
+    r = resolve(sim.db, conn, ctx, {'verb': 'slack', 'to': f'{first(IDS.ea_name)} & {IDS.other_name}', 'text': 'x'})
+    assert r['target'] == {'type': 'slack', 'account': EQ, 'users': [IDS.ea, IDS.user(IDS.other_name)]}
+    assert r['who'] == f'{IDS.ea_name} & {IDS.other_name}'
+    r = resolve(sim.db, conn, ctx, {'verb': 'slack', 'to': f'{IDS.ea_name} & Nobody McNoone', 'text': 'x'})
+    assert r['blocked'] == "Can't find Nobody McNoone on Slack"
     r = resolve(sim.db, conn, ctx, {'verb': 'discord', 'to': 'x', 'text': 'x'})
     assert r['blocked'] == "Discord isn't connected yet"
 

@@ -80,6 +80,16 @@ def resolve(db, conn, ctx: dict, action: dict) -> dict:
                     return dict(out, who=ctx['conv_title'], target={
                         'type': 'slack', 'account': ctx['account'], 'channel': ctx['ref']['channel'],
                         'thread_ts': ctx['ref'].get('thread_ts')})
+        if ' & ' in to:   # one message to a new group chat with several people
+            people = [_slack_person(conn, ctx['account'], nm) for nm in to.split(' & ')]
+            if not all(people):
+                missing = [nm for nm, p in zip(to.split(' & '), people) if not p]
+                return dict(out, blocked=f"Can't find {', '.join(missing)} on Slack")
+            accs = {acc for acc, _ in people}
+            if len(accs) > 1:
+                return dict(out, blocked=f"{to} aren't on the same Slack")
+            return dict(out, who=' & '.join(nm for _, (_, nm) in people), target={
+                'type': 'slack', 'account': accs.pop(), 'users': [uid for _, (uid, _) in people]})
         ch = _slack_channel(conn, ctx['account'], to)
         if ch:
             return dict(out, who='#' + ch[2].lstrip('#'), target={'type': 'slack', 'account': ch[0], 'channel': ch[1]})

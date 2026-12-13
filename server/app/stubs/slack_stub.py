@@ -75,6 +75,7 @@ class SlackStub:
 
     def _conv_json(self, c: H.SlackChannel):
         d = {'id': c.id, 'name': c.name, 'is_im': c.kind == 'im', 'is_channel': c.kind == 'channel',
+             'is_mpim': c.kind == 'mpim',
              'is_member': True, 'last_read': self.last_read.get(c.id, '0000000000.000000')}
         if c.kind == 'im': d['user'] = c.other_user
         return d
@@ -99,8 +100,18 @@ class SlackStub:
         return {'ok': True, 'messages': [self._msg_json(m) for m in msgs], 'has_more': False}
 
     def _conversations_open(self, users):
-        uid = users.split(',')[0]
-        if uid not in self.ws.users: return {'ok': False, 'error': 'user_not_found'}
+        uids = [u for u in users.split(',') if u != self.ws.chris]
+        if any(u not in self.ws.users for u in uids) or not uids: return {'ok': False, 'error': 'user_not_found'}
+        if len(uids) > 1:   # a group DM: the same people always get the same one, as in Slack
+            members = {self.ws.chris, *uids}
+            for c in self._channels().values():
+                if c.kind == 'mpim' and c.members == members:
+                    return {'ok': True, 'channel': {'id': c.id}}
+            cid = 'G' + H._h(self.account + ','.join(sorted(uids)), 8)
+            name = 'mpdm-' + '--'.join(self.ws.users[u].split()[0].lower() for u in [self.ws.chris, *uids]) + '-1'
+            self.extra_channels[cid] = H.SlackChannel(cid, name, 'mpim', members)
+            return {'ok': True, 'channel': {'id': cid}}
+        uid = uids[0]
         for c in self._channels().values():
             if c.kind == 'im' and c.other_user == uid:
                 return {'ok': True, 'channel': {'id': c.id}}
@@ -137,7 +148,7 @@ class SlackStub:
                     continue
                 ch = self._channels()[m.channel]
                 ev = {'type': 'message', 'channel': m.channel, 'user': m.user, 'text': m.text, 'ts': m.ts,
-                      'event_ts': m.ts, 'channel_type': 'im' if ch.kind == 'im' else 'channel'}
+                      'event_ts': m.ts, 'channel_type': ch.kind if ch.kind in ('im', 'mpim') else 'channel'}
                 if m.subtype: ev['subtype'] = m.subtype
                 out.append({'type': 'event_callback', 'team_id': self.ws.team_id, 'api_app_id': 'ASIMDECKS',
                             'event_id': 'Ev' + H._h(m.channel + m.ts, 10), 'event_time': int(parse(m.iso).timestamp()),

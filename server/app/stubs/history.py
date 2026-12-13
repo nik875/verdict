@@ -44,7 +44,7 @@ class SlackMsg:
 class SlackChannel:
     id: str
     name: str
-    kind: str             # im | channel
+    kind: str             # im | channel | mpim
     members: set = field(default_factory=set)
     other_user: str | None = None   # for an im
 

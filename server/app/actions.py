@@ -309,7 +309,7 @@ class Actions:
                 sa = self.conn.slack[t['account']]
                 channel = t.get('channel')
                 if not channel:
-                    o = sa.client.call('conversations.open', users=t['user'])
+                    o = sa.client.call('conversations.open', users=','.join(t.get('users') or [t['user']]))
                     if not o.get('ok'): raise RuntimeError(o.get('error'))
                     channel = o['channel']['id']
                 p = {'channel': channel, 'text': r['text']}

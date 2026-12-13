@@ -97,3 +97,14 @@ def test_calendar_freebusy_and_app_events():
     assert len(busy2) == len(busy) + 1
     assert g.calendar_delete(ev['id']) == {}
     assert 'error' in g.calendar_delete('not-an-app-event')
+
+
+def test_conversations_open_with_two_people_opens_one_group_dm():
+    s = SlackStub('slack:equistamp', SimClock(START, paused=True))
+    a = s.call('conversations.open', users=f'{IDS.ea},{IDS.quiet}')['channel']['id']
+    assert s.call('conversations.open', users=f'{IDS.quiet},{IDS.ea}')['channel']['id'] == a   # same people, same chat
+    info = s.call('conversations.info', channel=a)['channel']
+    assert info['is_mpim'] and not info['is_im']
+    r = s.call('chat.postMessage', channel=a, text='Abdul, please book it.')
+    ev = [e for e in s.events_between(iso(START), iso(START + D.timedelta(seconds=1))) if e['event']['ts'] == r['ts']]
+    assert ev and ev[0]['event']['channel_type'] == 'mpim'
