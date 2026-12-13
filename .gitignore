@@ -7,6 +7,8 @@ venv/
 .DS_Store
 eval/cache/
 eval/.scratch/
+.pytest_cache/
+server/data/
 .claude/worktrees/
 
 # Hackathon data and anything derived from it: never commit

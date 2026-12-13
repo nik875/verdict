@@ -6,6 +6,24 @@ self.addEventListener('activate', e => e.waitUntil(
   caches.keys().then(keys => Promise.all(keys.map(k => caches.delete(k)))).then(() => self.clients.claim())
 ));
 self.addEventListener('fetch', e => {
-  if (e.request.method !== 'GET') return;
+  if (e.request.method !== 'GET' || new URL(e.request.url).pathname.startsWith('/api/')) return;
   e.respondWith(fetch(e.request, { cache: 'no-cache' }));
+});
+
+// Push: the server sends { title, body, card_id, kind, url }; tapping opens the deck on that card.
+self.addEventListener('push', e => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch (_) { d = { title: e.data && e.data.text() }; }
+  e.waitUntil(self.registration.showNotification(d.title || 'Decision Deck', {
+    body: d.body || '', tag: d.card_id || d.kind || 'deck', icon: 'icon.svg', badge: 'icon.svg', data: { card: d.card_id || null },
+  }));
+});
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  const card = e.notification.data && e.notification.data.card;
+  const url = card ? `./?card=${encodeURIComponent(card)}` : './';
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(cs => {
+    for (const c of cs) { c.postMessage({ type: 'open-card', card }); return c.focus(); }
+    return self.clients.openWindow(url);
+  }));
 });

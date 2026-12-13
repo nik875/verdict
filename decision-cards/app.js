@@ -1,7 +1,7 @@
 'use strict';
 
 /* =========================================================
-   Data: the three Dec 7 decision events (demo replay)
+   Data: the open cards, from the server (/api/deck)
    ========================================================= */
 const CH = {
   slack:    { app: 'slack://open', label: 'Slack',    color: '#611f69', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M9 4 7 20M17 4l-2 16M4 9h16M3.5 15h16"/></svg>' },
@@ -13,7 +13,35 @@ const CH = {
 const KBD_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 4.5 12 2l2.5 2.5"/><rect x="3" y="8" width="18" height="12" rx="2.5"/><path d="M7 12h.01M10.3 12h.01M13.7 12h.01M17 12h.01M8 16h8"/></svg>';
 const MIC_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
 
-// DECISIONS and DRAFTS come from demo-data.js (gitignored; see demo-data.example.js).
+let DECISIONS = [];   // open cards, in the shape the deck draws (server/app/ui.py)
+const DRAFTS = {};    // demo-only lookup of full drafts; from the server, an action's `what` is already the full text
+let CALENDAR = {};    // busy blocks per local day: { 'YYYY-MM-DD': [{ s, e, t }] }, minutes from midnight Central
+let NOW = { day: '', m: 0 };   // the server's clock (simulated in the demo), Central
+
+async function api(path, body) {
+  const r = await fetch(path, body === undefined ? {} : {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) { const e = new Error(errText(data.detail)); e.status = r.status; e.detail = data.detail; throw e; }
+  return data;
+}
+function errText(d) {
+  if (!d) return 'Something went wrong. Try again.';
+  if (typeof d === 'string') return d.charAt(0).toUpperCase() + d.slice(1);
+  if (d.blocked) return d.blocked.join(' · ');
+  if (d.unfilled) return 'Fill in ' + d.unfilled.join(', ');
+  return 'Something went wrong. Try again.';
+}
+async function loadDeck() {
+  const r = await api('/api/deck');
+  const [day, t] = r.now_local.split('T');
+  NOW = { day, m: +t.slice(0, 2) * 60 + +t.slice(3, 5) };
+  return r.cards;
+}
+async function loadCalendar() {
+  CALENDAR = await api(`/api/calendar?start=${NOW.day}&days=7`);
+}
 
 /* =========================================================
    Helpers
@@ -39,7 +67,7 @@ function actionRow(a, i) {
       <span class="avatar${isYou ? ' you' : ''}" style="background:${bg}">${initials(a.who)}</span>
       <div class="act-main">
         <div class="act-who"><span class="act-name">${esc(isYou ? 'Your calendar' : a.who)}</span><span class="act-via">${badge(a.ch)}${CH[a.ch].label}${a.count ? ` · ${a.count} messages` : ''}${a.msg != null ? ' · <b class="act-edited">edited</b>' : ''}</span></div>
-        <div class="act-what">${esc(line)}</div>
+        <div class="act-what">${esc(line)}</div>${a.blocked ? `<div class="act-blocked">${esc(a.blocked)}</div>` : ''}
       </div>
       <span class="act-open" aria-hidden="true">›</span>
     </li>`;
@@ -55,9 +83,10 @@ function frontHTML(d) {
         <button class="ta ta-dismiss" type="button" aria-label="Dismiss: handle it yourself, messages stay unread">Dismiss</button>
         <button class="ta ta-remind" type="button" aria-label="Remind me later with a calendar block">${BELL_SVG}Remind me</button>
       </div>
-      <button class="source open-thread" type="button" aria-label="Open the thread: from ${esc(d.source.from)} via ${CH[d.source.ch].label}">${badge(d.source.ch)}<span>From <b>${esc(d.source.from)}</b> via ${CH[d.source.ch].label}</span>${OUT_SVG}</button>
+      <button class="source open-thread" type="button" aria-label="Open the thread: from ${esc(d.source.from)} via ${CH[d.source.ch].label}">${badge(d.source.ch)}<span>From <b>${esc(d.source.from)}</b> via ${CH[d.source.ch].label}${d.source.time ? ` · ${esc(d.source.time)}` : ''}</span>${OUT_SVG}</button>
       <h2 class="title">${esc(d.title)}</h2>
       <p class="summary">${esc(d.summary)}</p>
+      ${d.error ? `<p class="card-error">${esc(d.error)}. Swipe to try again.</p>` : ''}
       <div class="mic-zone">
         <button class="kbd" type="button" aria-label="Type what you want">${KBD_SVG}</button>
         <button class="mic" type="button" aria-label="Hold to say what you want">${MIC_SVG}</button>
@@ -338,8 +367,26 @@ async function flip(c, to) {
   announce(to === 'front' ? c.d.title : to === 'remind' ? 'Remind me: ' + remindWhen(c.later) : `Option: ${c.d.options[to].title}. Swipe ${to} again to send.`);
 }
 
+const BLANK = /\[[^\[\]\n]{1,60}\]/g;   // same rule as the server's PLACEHOLDER
+async function springBack(c) {
+  stamp(c, 0);
+  await animate(c, { ry: c.kind === 'wild' ? 0 : sideRy(c.side), wrap: [0, 0, 0, 1], ms: 420, ease: 'spring' });
+  c.busy = false; S.locked = false;
+}
 async function play(c, dir, dx = 0, dy = 0, vx = 0) {
   c.busy = true; S.locked = true;
+  let chosen = c.kind === 'wild' ? { ...c.src.v, viaVoice: true } : c.d.options[c.side];
+  // blanks left in the text he'll send, after any edits in the message editor
+  const need = [...new Set(chosen.actions.flatMap(a => (a.msg ?? a.what).match(BLANK) || []))].filter(p => !(c.fills && c.fills[p]));
+  const edits = Object.fromEntries(chosen.actions.map((a, i) => [i, a.msg]).filter(([, m]) => m != null));
+  if (need.length) { await springBack(c); return openFill(c, need, dir); }
+  let res;
+  try {
+    res = await api(`/api/cards/${c.d.id}/decide`, c.kind === 'wild'
+      ? { choice: 'proposal', proposal_id: c.src.v.id, fills: c.fills || null, edits }
+      : { choice: c.side, fills: c.fills || null, edits });
+  } catch (e) { toast(e.message); await springBack(c); return; }
+  chosen = { ...chosen, actions: res.actions.length ? res.actions : [{ ch: 'calendar', who: 'You', what: 'Nothing sent. You’ll handle it.' }] };
   const sgn = dir === 'left' ? -1 : 1;
   const w = app.clientWidth;
   const speed = Math.max(Math.abs(vx), 1.1);   // keep the throw's momentum
@@ -352,9 +399,9 @@ async function play(c, dir, dx = 0, dy = 0, vx = 0) {
     ms, ease: 'throw',
   });
   c.slot.remove();
-  const chosen = c.kind === 'wild' ? { ...c.src.v, viaVoice: true } : c.d.options[c.side];
   if (c.kind === 'wild' && S.active) { const under = S.active.slot; under.classList.add('gone'); setTimeout(() => under.remove(), 450); }
   record('played', chosen);
+  showUndo(res.decision_id, S.i);
   await recap(chosen);
   advance();
 }
@@ -404,23 +451,19 @@ addEventListener('blur', releaseAll);
 document.addEventListener('visibilitychange', () => { if (document.hidden) releaseAll(); });
 
 /* =========================================================
-   Voice: hold-to-talk (scripted transcript for the demo)
+   Voice: hold-to-talk (speech recognised on the phone)
    ========================================================= */
 let L = null;
 let micPointer = null;
 function bindMic() {}
 addEventListener('contextmenu', e => { if (e.target.closest('.mic')) e.preventDefault(); });
 const upFace = c => (c.side === 'front' ? c.front : c.back);
-// what the voice note changes: the decision itself, or the option on screen
+// what the voice note changes: the decision itself, the option on screen, or the proposal (by id)
 function voiceSource(c) {
-  if (c.kind === 'wild') {
-    const r = c.d.refine, v = c.src.v;
-    const next = v.refined ? { ...v } : { title: v.title, summary: `${v.summary} ${r.note}`, actions: [...v.actions, r.add], refined: true };
-    return { ...c.src, v: { ...next, transcript: r.transcript }, revise: true };
-  }
-  if (c.side === 'front') return { v: c.d.voice, label: 'Your version' };
+  if (c.kind === 'wild') return { ...c.src, base: c.src.v.id, revise: true };
+  if (c.side === 'front') return { label: 'Your version', base: null, v: { transcript: '' } };
   const o = c.d.options[c.side];
-  return { v: o.edit, label: `Edited · ${o.short}`, dir: c.side };
+  return { label: `Edited · ${o.short}`, dir: c.side, base: c.side, v: { transcript: '' } };
 }
 const micUp = e => { if (e.pointerId === micPointer) { micPointer = null; document.querySelectorAll('.mic.holding').forEach(m => m.classList.remove('holding')); stopListen(); } };
 addEventListener('pointerup', micUp, true);
@@ -431,27 +474,40 @@ function nudgeMic(c) {
   toast('Press and hold the mic while you talk');
 }
 
+// Speech is recognised on the phone (Web Speech API); only the text goes to the server.
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const said = () => (L ? `${L.final} ${L.interim}`.replace(/\s+/g, ' ').trim() : '');
 function startListen(c) {
   if (L) return;
+  if (!SR) { toast('Voice isn’t available here. Type instead.'); micPointer = null; return openCompose(c); }
   S.locked = true;
   const src = voiceSource(c);
-  const words = src.v.transcript.split(' ');
-  L = { c, src, words, n: 0, t0: performance.now(), holding: true, timer: null, raf: null };
+  const rec = new SR();
+  L = { c, src, rec, final: '', interim: '', t0: performance.now(), holding: true, timer: null, raf: null };
+  rec.lang = 'en-US'; rec.continuous = true; rec.interimResults = true;
+  rec.onresult = e => {
+    if (!L || L.rec !== rec) return;
+    let fin = '', int = '';
+    for (const r of e.results) { if (r.isFinal) fin += r[0].transcript + ' '; else int += r[0].transcript + ' '; }
+    L.final = fin; L.interim = int; renderWords();
+  };
+  rec.onerror = e => {
+    if (!L || L.rec !== rec || e.error === 'no-speech' || e.error === 'aborted') return;
+    toast(e.error === 'not-allowed' ? 'Allow the microphone to talk to the deck' : 'Couldn’t hear that');
+  };
+  rec.onend = () => {   // phones stop after a pause: keep listening while the mic is held
+    if (!L || L.rec !== rec) return;
+    if (L.holding) { try { rec.start(); } catch (_) {} } else draft();
+  };
+  try { rec.start(); } catch (_) {}
   const r = $('.mic', upFace(c)).getBoundingClientRect(), a = app.getBoundingClientRect();
   listenMic.style.left = (r.left + r.width / 2 - a.left) + 'px';
   listenMic.style.top = (r.top + r.height / 2 - a.top) + 'px';
   listenEl.classList.remove('drafting');
   listenLabel.textContent = 'Listening';
-  listenText.innerHTML = '<span class="placeholder">Say what you want to happen…</span>';
+  renderWords();
   listenEl.classList.add('on');
   buzz(12);
-  const step = () => {   // reveal words like live speech recognition
-    if (!L) return;
-    if (L.n < L.words.length) { L.n++; renderWords(); }
-    L.timer = setTimeout(step, L.holding ? 150 + Math.random() * 90 : 28);
-    if (!L.holding && L.n >= L.words.length) { clearTimeout(L.timer); draft(); }
-  };
-  L.timer = setTimeout(step, 420);
   if (!wave.children.length) for (let i = 0; i < 22; i++) wave.appendChild(document.createElement('i'));
   const bars = [...wave.children];
   const tick = t => {
@@ -466,38 +522,49 @@ function startListen(c) {
   L.raf = requestAnimationFrame(tick);
 }
 function renderWords() {
-  const ws = L.words.slice(0, L.n);
-  listenText.innerHTML = ws.map((w, i) =>
-    `<span class="w${i === ws.length - 1 && L.holding ? ' interim' : ''}">${esc(w)}</span>`).join(' ') + '<span class="caret"></span>';
+  const fin = L.final.trim().split(/\s+/).filter(Boolean), int = L.interim.trim().split(/\s+/).filter(Boolean);
+  if (!fin.length && !int.length) { listenText.innerHTML = '<span class="placeholder">Say what you want to happen…</span>'; return; }
+  listenText.innerHTML = fin.map(w => `<span class="w">${esc(w)}</span>`)
+    .concat(int.map(w => `<span class="w${L.holding ? ' interim' : ''}">${esc(w)}</span>`)).join(' ') + '<span class="caret"></span>';
 }
 function stopListen() {
   if (!L || !L.holding) return;
   L.holding = false;
-  if (performance.now() - L.t0 < 450 && L.n < 2) {   // a tap, not a hold
+  if (performance.now() - L.t0 < 450 && !said()) {   // a tap, not a hold
     const c = L.c; endListen();
     S.locked = false;
     nudgeMic(c);
     return;
   }
-  if (L.n >= L.words.length) { clearTimeout(L.timer); draft(); }
-  else renderWords();
+  renderWords();
+  try { L.rec.stop(); } catch (_) {}
+  L.timer = setTimeout(draft, 1500);   // in case the recogniser never reports that it ended
 }
 function endListen() {
   if (!L) return;
   clearTimeout(L.timer); cancelAnimationFrame(L.raf);
+  L.rec.onend = null; try { L.rec.abort(); } catch (_) {}
   L = null;
   listenEl.classList.remove('on', 'drafting');
 }
 async function draft() {
   if (!L || L.drafting) return;
   L.drafting = true;
-  renderWords();
+  clearTimeout(L.timer);
+  const text = said(), c = L.c, src = L.src;
+  if (!text) { endListen(); S.locked = false; toast('Didn’t catch that. Hold the mic while you talk.'); return; }
+  L.final = text; L.interim = ''; renderWords();
   listenEl.classList.add('drafting');
   listenLabel.textContent = 'Drafting';
-  const c = L.c, src = L.src;
-  await wait(1100);
-  endListen();
-  propose(c, src);
+  await sendNote(c, src, text, endListen);
+}
+// a voice note or typed instruction becomes a proposal card, drafted on the server
+async function sendNote(c, src, text, done) {
+  try {
+    const p = await api(`/api/cards/${c.d.id}/revise`, { transcript: text, base: src.base });
+    done();
+    propose(c, { ...src, v: { ...p, transcript: text } });
+  } catch (e) { done(); S.locked = false; toast(e.message); }
 }
 
 /* ---------- Message editor: see and edit exactly what one person receives ---------- */
@@ -576,6 +643,19 @@ function openCompose(c) {
   composeCtx.innerHTML = `<div class="tag">${esc(what.tag)}</div><h2 class="title">${esc(what.title)}</h2><p class="summary">${esc(what.sub)}</p>`;
   composeInput.value = '';
   composeInput.placeholder = c.side === 'front' && c.kind !== 'wild' ? 'What do you want to happen?' : 'What should change?';
+  placeCompose(c);
+}
+// the draft has a blank only Chris can fill ("[your time]"): ask for it, then send
+function openFill(c, need, dir) {
+  S.locked = true;
+  C = { c, fill: need[0], dir };
+  const label = need[0].slice(1, -1);
+  composeCtx.innerHTML = `<div class="tag">Before it sends</div><h2 class="title">${esc(label.charAt(0).toUpperCase() + label.slice(1))}?</h2><p class="summary">Goes into the message in place of ${esc(need[0])}.</p>`;
+  composeInput.value = '';
+  composeInput.placeholder = label;
+  placeCompose(c);
+}
+function placeCompose(c) {
   // sit exactly over the card
   const r = c.slot.getBoundingClientRect(), a = app.getBoundingClientRect();
   Object.assign(composeEl.style, { left: `${r.left - a.left}px`, top: `${r.top - a.top}px`, width: `${r.width}px`, height: `${r.height}px` });
@@ -597,6 +677,12 @@ function syncSend() { $('#composeSend').disabled = !composeInput.value.trim(); }
 async function submitCompose() {
   const text = composeInput.value.trim();
   if (!C || !text) return;
+  if (C.fill) {
+    const { c, fill, dir } = C;
+    c.fills = { ...(c.fills || {}), [fill]: text };
+    closeCompose();
+    return play(c, dir);
+  }
   const { c, src } = C;
   closeCompose();
   S.locked = true;
@@ -604,9 +690,7 @@ async function submitCompose() {
   listenText.innerHTML = text.split(/\s+/).map(w => `<span class="w">${esc(w)}</span>`).join(' ');
   listenLabel.textContent = 'Drafting';
   listenEl.classList.add('on', 'drafting');
-  await wait(1100);
-  listenEl.classList.remove('on', 'drafting');
-  propose(c, { ...src, v: { ...src.v, transcript: text } });
+  await sendNote(c, src, text, () => listenEl.classList.remove('on', 'drafting'));
 }
 composeInput.addEventListener('input', syncSend);
 composeInput.addEventListener('keydown', e => {
@@ -678,17 +762,19 @@ async function dismissWild(dir, dy = 0) {
 }
 // card ✕: he'll handle it himself. Nothing is sent and the messages stay unread.
 // Open thread: hand off to the platform's own app. Read-only: nothing is marked read and the card stays put.
-// The real app uses the exact message permalink (APP-SPEC "Open thread"); the demo has none, so it opens the app.
+// It uses the message permalink from the server (APP-SPEC "Open thread"); without one it opens the app.
 function openThread(c) {
   if (!c || c.busy || c.dragging || c.side !== 'front') return;
-  const ch = CH[c.d.source.ch];
+  const ch = CH[c.d.source.ch], url = c.d.source.open_url;
   toast(`Opening ${ch.label}…`);
-  if (ch.app && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)) location.href = ch.app;
+  if (url) window.open(url, '_blank', 'noopener');
+  else if (ch.app && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)) location.href = ch.app;
 }
 async function skipCard(c) {
   if (c && c.teaching) stopTeach(c);
   if (!c || c.busy || c.dragging || S.locked || S.wild || c.side !== 'front') return;
   c.busy = true; S.locked = true;
+  try { await api(`/api/cards/${c.d.id}/dismiss`, {}); } catch (e) { toast(e.message); c.busy = false; S.locked = false; return; }
   await animate(c, { wrap: [0, app.clientHeight * 0.75, 3, .94], ms: 420, ease: 'drop' });
   c.slot.remove();
   toast('Left unread · you’ll handle it');
@@ -718,7 +804,7 @@ table.addEventListener('click', e => {
    Flow: deal, record, advance, finish
    ========================================================= */
 function renderCount() {
-  const total = DECISIONS.length, done = S.results.filter(Boolean).length;
+  const total = DECISIONS.length, done = S.results.filter(r => r && r.kind !== 'undone').length;
   const at = Math.min(done + 1, total);
   countNum.textContent = `${at}/${total}`;
   countEl.classList.toggle('done', done === total);
@@ -740,6 +826,7 @@ function renderDeck() {
 }
 function record(kind, chosen) {
   S.results[S.i] = { kind, chosen, d: DECISIONS[S.i] };
+  if (kind !== 'later') S.seen.add(DECISIONS[S.i].id);   // a Later card comes back when its block starts
   // the count advances once the "Sent" note has faded, so the two never fight for the spot
   setTimeout(() => { renderCount(); countEl.classList.remove('tick'); void countEl.offsetWidth; countEl.classList.add('tick'); }, kind === 'played' ? BURST_MS : 0);
 }
@@ -784,11 +871,13 @@ function advance() {
 function finish() {
   app.classList.add('finished');
   renderDeck();
+  const rs = S.results.filter(Boolean);
   const secs = Math.round((performance.now() - S.t0) / 1000);
-  const decided = S.results.filter(r => r.kind === 'played');
-  const msgs = S.results.filter(r => r.chosen).reduce((n, r) => n + r.chosen.actions.filter(a => a.ch !== 'calendar').reduce((m, a) => m + (a.count || 1), 0), 0);
+  const decided = rs.filter(r => r.kind === 'played');
+  const msgs = rs.filter(r => r.chosen && r.kind !== 'undone').reduce((n, r) => n + r.chosen.actions.filter(a => a.ch !== 'calendar').length, 0);
   const time = secs >= 60 ? `${Math.floor(secs / 60)}m ${secs % 60}s` : `${secs}s`;
-
+  const canPush = 'Notification' in window && 'serviceWorker' in navigator && 'PushManager' in window && Notification.permission !== 'granted';
+  const outcome = r => r.kind === 'self' ? 'Dismissed · left unread for you' : r.kind === 'undone' ? 'Undone · back in your deck' : r.chosen.title;
   const end = document.createElement('section');
   end.className = 'end';
   end.innerHTML = `
@@ -798,35 +887,81 @@ function finish() {
         <path class="dm-check" d="M40 61.5 54 75 81 46"/>
       </svg>
     </div>
-    <h2 class="end-title">You’re done for the day</h2>
-    <div class="end-stats">
+    <h2 class="end-title">${rs.length ? 'You’re done for now' : 'Nothing waiting on you'}</h2>
+    ${rs.length ? `<div class="end-stats">
       <div class="stat"><b>${decided.length}</b><span>decided</span></div>
       <div class="stat"><b>${msgs}</b><span>messages sent</span></div>
       <div class="stat"><b>${time}</b><span>total</span></div>
-    </div>
+    </div>` : '<p class="end-sub">New decisions show up here, and on your lock screen if notifications are on.</p>'}
     <div class="end-list">
-      ${S.results.map((r, i) => {
-        const d = r.d;
-        const actual = d.voice.actual ? d.voice : Object.values(d.options).find(o => o.actual);
-        const outcome = r.kind === 'self' ? 'Dismissed · left unread for you' : r.chosen.title;
-        const match = r.chosen && r.chosen.actual
-          ? `<span class="match">Matches what you did on Dec 7</span>`
-          : `<span class="match miss">On Dec 7 you chose: ${esc(actual.title)}</span>`;
-        return `<div class="end-row" style="animation-delay:${1.2 + i * 0.1}s">
-          <div><h4>${esc(d.title)}</h4><p>${esc(outcome)}</p>${match}</div>
-        </div>`;
-      }).join('')}
+      ${rs.map((r, i) => `<div class="end-row" style="animation-delay:${1.2 + i * 0.1}s">
+          <div><h4>${esc(r.d.title)}</h4><p>${esc(outcome(r))}</p></div>
+        </div>`).join('')}
     </div>
-    <button class="again" type="button">Start over</button>`;
+    ${canPush ? '<button class="again notify" type="button">Turn on notifications</button>' : ''}`;
   table.appendChild(end);
-  $('.again', end).addEventListener('click', e => { e.currentTarget.disabled = true; end.classList.remove('on'); setTimeout(start, 350); }, { once: true });
+  $('.notify', end)?.addEventListener('click', e => enablePush(e.currentTarget));
   requestAnimationFrame(() => end.classList.add('on'));
-  announce('You’re done for the day.');
-  setTimeout(() => {
+  announce(rs.length ? 'You’re done for now.' : 'Nothing waiting on you.');
+  if (rs.length) setTimeout(() => {
     const r = $('.done-mark', end).getBoundingClientRect(), a = app.getBoundingClientRect();
     burst(r.left - a.left + r.width / 2, r.top - a.top + r.height / 2, 54, 1.6);
     buzz([12, 60, 24]);
   }, 1000);
+}
+
+/* ---------- Live deck: new cards join the end; cards handled elsewhere leave ---------- */
+async function refreshDeck() {
+  if (!S || S.locked && !app.classList.contains('finished')) return;
+  let cards;
+  try { cards = await loadDeck(); } catch (_) { return; }
+  const open = new Map(cards.map(d => [d.id, d]));
+  if (app.classList.contains('finished')) {
+    if (cards.some(d => !S.seen.has(d.id) || d.error)) start();
+    return;
+  }
+  // not yet dealt: drop what's no longer open, refresh what changed
+  for (let k = DECISIONS.length - 1; k > S.i; k--) {
+    const d = open.get(DECISIONS[k].id);
+    if (!d) DECISIONS.splice(k, 1); else DECISIONS[k] = d;
+  }
+  const have = new Set(DECISIONS.slice(S.i).map(d => d.id));
+  cards.filter(d => !have.has(d.id) && (!S.seen.has(d.id) || d.error)).forEach(d => { S.seen.delete(d.id); DECISIONS.push(d); });
+  renderCount(); renderDeck();
+}
+
+/* ---------- Undo: the sends wait out a short window on the server ---------- */
+const undoEl = $('#undo');
+let undoT = null;
+function showUndo(decisionId, idx) {
+  clearTimeout(undoT);
+  undoEl.dataset.id = decisionId; undoEl.dataset.idx = idx;
+  undoEl.classList.add('on');
+  undoT = setTimeout(() => undoEl.classList.remove('on'), 4600);
+}
+$('#undoBtn').addEventListener('click', async () => {
+  const id = undoEl.dataset.id, idx = +undoEl.dataset.idx;
+  clearTimeout(undoT); undoEl.classList.remove('on');
+  try { await api(`/api/decisions/${id}/undo`, {}); } catch (e) { return toast(e.status === 409 ? 'Already sent' : e.message); }
+  const r = S.results[idx];
+  if (r) { r.kind = 'undone'; DECISIONS.push(r.d); S.seen.delete(r.d.id); }
+  toast('Undone · back in your deck');
+  if (app.classList.contains('finished')) start(); else { renderCount(); renderDeck(); }
+});
+
+/* ---------- Notifications (Web Push); asked for from a tap, as iOS requires ---------- */
+const b64u = s => Uint8Array.from(atob((s + '='.repeat((4 - s.length % 4) % 4)).replace(/-/g, '+').replace(/_/g, '/')), ch => ch.charCodeAt(0));
+async function enablePush(btn) {
+  try {
+    if (await Notification.requestPermission() !== 'granted') return toast('Notifications are off');
+    const { key } = await api('/api/push/key');
+    if (!key) return toast('Notifications aren’t set up yet');
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u(key) });
+    await api('/api/push/subscribe', sub.toJSON());
+    btn?.remove();
+    toast('Notifications on');
+  } catch (_) { toast('Couldn’t turn on notifications'); }
 }
 
 /* ---------- Burst: gold stars + glints, ~0.5s, plays on the empty table ---------- */
@@ -926,11 +1061,12 @@ const range = (s, e) => `${hm(s)}${ap(s) === ap(e) ? '' : ' ' + ap(s)}–${hm(e)
 const remindWhen = L => `${dayName(L.day)} ${range(L.s, L.e)} CT`;
 const busyOn = day => CALENDAR[day] || [];
 const isFree = (day, s, e) => busyOn(day).every(b => e <= b.s || s >= b.e);
+const isPast = (day, m) => day < NOW.day || (day === NOW.day && m < NOW.m + 15);
 function bestSlot(day, target, dur, deadline) {
   let best = null;
   for (let st = WORK[0]; st + dur <= WORK[1]; st += 5) {
     const en = st + dur;
-    if (!isFree(day, st, en)) continue;
+    if (!isFree(day, st, en) || isPast(day, st)) continue;
     if (deadline && (day > deadline.day || (day === deadline.day && en > deadline.m))) continue;
     const edge = busyOn(day).find(b => b.e === st || b.s === en);
     const score = Math.abs(st - target) - (edge ? 60 : 0);   // close to the target, prefer the edges of meetings
@@ -950,11 +1086,13 @@ function defaultLater(d) {
   const spec = d.later, dur = LATER_MIN[spec.kind] ?? 10;
   let day = addDays(spec.arrived.day, 1), target = spec.arrived.m;          // default: 1 day later
   if (spec.deadline && spec.deadline.day < day) { day = spec.deadline.day; target = spec.deadline.m - dur; } // a sooner deadline wins
+  if (day < NOW.day || (day === NOW.day && target < NOW.m + 15)) { day = NOW.day; target = NOW.m + 30; }   // already past
   return placeLater({ day, target: clamp(target, WORK[0], WORK[1] - dur), dur, deadline: spec.deadline, ack: false, why: '1 day later' });
 }
 function remindHTML(c) {
   const d = c.d, L = c.later, ack = d.later.ack;
-  const days = [0, 1, 2, 3].map(k => addDays(addDays(d.later.arrived.day, 1), k));
+  const first = addDays(d.later.arrived.day, 1) < NOW.day ? NOW.day : addDays(d.later.arrived.day, 1);
+  const days = [0, 1, 2, 3].map(k => addDays(first, k));
   const hours = []; for (let h = DAY_START; h <= DAY_END; h += 60) hours.push(h);
   const pct = m => ((m - DAY_START) / (DAY_END - DAY_START)) * 100;
   const blocks = busyOn(L.day).filter(b => b.e > DAY_START && b.s < DAY_END).map(b => {
@@ -1001,7 +1139,7 @@ function remindSet(c, ch) {
   if (ch.day) { L.day = ch.day; L.why = 'your pick'; placeLater(L); }
   if (ch.at !== undefined) {
     L.why = 'your pick';
-    if (isFree(L.day, ch.at, ch.at + L.dur) && ch.at >= DAY_START && ch.at + L.dur <= DAY_END) Object.assign(L, { s: ch.at, e: ch.at + L.dur, edge: null, target: ch.at });
+    if (isFree(L.day, ch.at, ch.at + L.dur) && !isPast(L.day, ch.at) && ch.at >= DAY_START && ch.at + L.dur <= DAY_END) Object.assign(L, { s: ch.at, e: ch.at + L.dur, edge: null, target: ch.at });
     else { L.target = ch.at; placeLater(L); }
   }
   rerenderRemind(c);
@@ -1010,6 +1148,9 @@ async function confirmRemind(c) {
   if (!c || c.side !== 'remind' || c.busy || S.locked) return;
   const d = c.d, L = c.later, ack = d.later.ack;
   c.busy = true; S.locked = true;
+  try {
+    await api(`/api/cards/${d.id}/later`, { day: L.day, m: L.s, minutes: L.dur, ack: L.ack, ack_text: L.ack ? ackText(L) : null });
+  } catch (e) { toast(e.message); c.busy = false; S.locked = false; return; }
   const actions = [{ ch: 'calendar', who: 'You', what: `${dayName(L.day, 'long')}, ${range(L.s, L.e)} · ◆ Decide: ${d.title}` }];
   if (L.ack) actions.push({ ch: ack.ch, who: ack.who, what: ackText(L) });
   buzz([10, 40, 16]);
@@ -1061,16 +1202,41 @@ function toast(msg) {
 /* =========================================================
    Boot
    ========================================================= */
-const PRISTINE = JSON.stringify(DECISIONS);
-function start() {
-  DECISIONS.splice(0, DECISIONS.length, ...JSON.parse(PRISTINE));
-  table.querySelectorAll('.slot:not(.deck-slot), .end').forEach(el => el.remove());
-  app.classList.remove('finished');
-  deckSlot.innerHTML = '';
-  S = { i: 0, results: [], active: null, wild: null, locked: true, t0: performance.now() };
-  renderCount();
-  sizeFx();
-  dealNext(true);
+let starting = false;
+async function start() {
+  if (starting) return;
+  starting = true;
+  try {
+    let cards;
+    try { cards = await loadDeck(); await loadCalendar(); } catch (_) { cards = []; toast('Can’t reach the server'); }
+    const want = new URLSearchParams(location.search).get('card');   // opened from a notification
+    if (want) cards.sort((a, b) => (b.id === want) - (a.id === want));
+    DECISIONS = cards;
+    table.querySelectorAll('.slot:not(.deck-slot), .end').forEach(el => el.remove());
+    app.classList.remove('finished');
+    deckSlot.innerHTML = '';
+    const seen = S ? S.seen : new Set();
+    S = { i: 0, results: [], active: null, wild: null, locked: true, t0: performance.now(), seen };
+    renderCount();
+    sizeFx();
+    if (!DECISIONS.length) return finish();
+    dealNext(!localStorage.getItem('taught'));
+    localStorage.setItem('taught', '1');
+  } finally { starting = false; }
 }
 document.addEventListener('gesturestart', e => e.preventDefault());
+/* ---------- Simulation clock (desktop stage note only) ---------- */
+async function showSim() {
+  try { const r = await api('/api/sim'); $('#simNow').textContent = r.sim ? new Date(r.now).toLocaleString('en-US', { timeZone: 'America/Chicago', weekday: 'short', hour: 'numeric', minute: '2-digit' }) + (r.paused ? ' · paused' : '') : 'live'; if (!r.sim) $('#sim').remove(); } catch (_) {}
+}
+$('#sim')?.addEventListener('click', async e => {
+  const b = e.target.closest('button[data-adv]'); if (!b) return;
+  const bs = $('#sim').querySelectorAll('button'); bs.forEach(x => x.disabled = true);
+  try { await api('/api/sim', { advance: +b.dataset.adv }); } catch (err) { toast(err.message); }
+  bs.forEach(x => x.disabled = false);
+  showSim(); refreshDeck();
+});
+showSim(); setInterval(showSim, 15000);
+navigator.serviceWorker?.addEventListener('message', e => { if (e.data?.type === 'open-card') refreshDeck(); });
+setInterval(refreshDeck, 10000);
 start();

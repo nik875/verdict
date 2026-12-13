@@ -1,0 +1,236 @@
+"""HTTP API for the phone app, plus the Slack Events endpoint and the static PWA.
+
+Run the simulation (historical stubs, stub model, simulated clock):
+    cd server && .venv/bin/uvicorn app.api:app --port 8787
+Env: SIM_START (ISO, default Thu Dec 10 08:00 CT), SIM_SPEED (default 1), SIM_PAUSED (1 to start paused),
+     SLACK_SIGNING_SECRET (verifies /slack/events; unset in the sim).
+
+There is no login in the sim. In production the app sits behind the tunnel with a session cookie (BACKEND-PLAN.md).
+"""
+from __future__ import annotations
+
+import datetime as D
+import hashlib
+import hmac
+import json
+import os
+import threading
+import time
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+from . import ingest
+from .actions import ActionError
+from .engine import SimApp, sim_start_default
+from .later import suggest
+from .pipeline import load_card
+from .timeutil import CENTRAL, iso, local, parse
+from .ui import ui_calendar, ui_card, ui_proposal
+
+PWA_DIR = Path(__file__).resolve().parents[2] / 'decision-cards'
+DATA_DIR = Path(__file__).resolve().parents[1] / 'data'
+TICK_S = 1.0
+
+
+class Decide(BaseModel):
+    choice: str                       # left | right | proposal
+    proposal_id: str | None = None
+    fills: dict[str, str] | None = None
+    edits: dict[int, str] | None = None   # action index -> text, from the message editor
+
+
+class Revise(BaseModel):
+    transcript: str
+    base: str | None = None           # left | right | a proposal id | None (the decision itself)
+
+
+class Later(BaseModel):
+    day: str | None = None            # local day + minutes from midnight (what the phone's day view uses)
+    m: int | None = None
+    start: str | None = None          # or an ISO time
+    minutes: int = 10
+    ack: bool = False
+    ack_text: str | None = None
+
+
+class SimCtl(BaseModel):
+    advance: float | None = None      # seconds
+    set: str | None = None            # ISO
+    speed: float | None = None
+    paused: bool | None = None
+
+
+def create_app(sim: SimApp | None = None, ticker: bool = True, signing_secret: str | None = None) -> FastAPI:
+    state = {'sim': sim, 'stop': threading.Event()}
+
+    def S() -> SimApp:
+        if state['sim'] is None:
+            start = parse(os.environ['SIM_START']) if os.environ.get('SIM_START') else sim_start_default()
+            sender = None
+            if os.environ.get('PUSH', 'on') != 'off':
+                from .push import WebPushSender
+                sender = WebPushSender(str(DATA_DIR / 'vapid'))
+            state['sim'] = SimApp(start, speed=float(os.environ.get('SIM_SPEED', '1')),
+                                  paused=os.environ.get('SIM_PAUSED') == '1', push_sender=sender)
+        return state['sim']
+
+    def loop():
+        while not state['stop'].wait(TICK_S):
+            try:
+                S().engine.tick()
+            except Exception as e:   # noqa: BLE001 - keep ticking; the error is visible in the server log
+                print('tick failed:', repr(e), flush=True)
+
+    @asynccontextmanager
+    async def lifespan(_):
+        S().engine.tick()
+        t = threading.Thread(target=loop, daemon=True) if ticker else None
+        if t: t.start()
+        yield
+        state['stop'].set()
+
+    api = FastAPI(title='Decision Deck', lifespan=lifespan)
+
+    def run(fn, *a, **k):
+        s = S()
+        with s.engine.lock:
+            try:
+                return fn(*a, **k)
+            except ActionError as e:
+                raise HTTPException(e.status, e.detail)
+
+    def card_or_404(cid):
+        c = load_card(S().db, cid)
+        if not c:
+            raise HTTPException(404, 'card not found')
+        return c
+
+    # ---- deck --------------------------------------------------------------------------------------------------------
+    @api.get('/api/deck')
+    def deck():
+        s = S()
+        with s.engine.lock:
+            rows = s.db.all("SELECT id FROM cards WHERE state='open' ORDER BY opened_ts")
+            cards = [ui_card(load_card(s.db, r['id'])) for r in rows]
+        return {'now': iso(s.clock.now()), 'now_local': local(s.clock.now()).isoformat(timespec='minutes'),
+                'cards': cards}
+
+    @api.get('/api/cards/{cid}')
+    def card(cid: str):
+        return ui_card(card_or_404(cid))
+
+    @api.post('/api/cards/{cid}/decide')
+    def decide(cid: str, body: Decide):
+        return run(S().actions.decide, cid, body.choice, fills=body.fills, proposal_id=body.proposal_id,
+                   edits=body.edits)
+
+    @api.post('/api/cards/{cid}/dismiss')
+    def dismiss(cid: str):
+        return run(S().actions.dismiss, cid)
+
+    @api.post('/api/cards/{cid}/revise')
+    def revise(cid: str, body: Revise):
+        p = run(S().actions.revise, cid, body.transcript, body.base)
+        return ui_proposal(p)
+
+    @api.post('/api/cards/{cid}/later')
+    def later(cid: str, body: Later):
+        if body.start:
+            start = body.start
+        elif body.day is not None and body.m is not None:
+            d = D.datetime.fromisoformat(body.day).replace(tzinfo=CENTRAL) + D.timedelta(minutes=body.m)
+            start = iso(d)
+        else:
+            raise HTTPException(400, 'give day+m or start')
+        return run(S().actions.later, cid, start, body.minutes, ack=body.ack, ack_text=body.ack_text)
+
+    @api.get('/api/cards/{cid}/later/suggest')
+    def later_suggest(cid: str, minutes: int = 10):
+        s = S()
+        return suggest(s.google, card_or_404(cid), s.clock.now(), minutes)
+
+    @api.post('/api/decisions/{did}/undo')
+    def undo(did: str):
+        return run(S().actions.undo, did)
+
+    @api.post('/api/decisions/{did}/retry')
+    def retry(did: str):
+        return run(S().actions.retry, did)
+
+    @api.get('/api/calendar')
+    def calendar(start: str | None = None, days: int = 5):
+        s = S()
+        day = start or local(s.clock.now()).strftime('%Y-%m-%d')
+        return ui_calendar(s.google, day, max(1, min(days, 14)))
+
+    # ---- push --------------------------------------------------------------------------------------------------------
+    @api.get('/api/push/key')
+    def push_key():
+        return {'key': S().push.public_key}
+
+    @api.post('/api/push/subscribe')
+    async def push_subscribe(req: Request):
+        sub = await req.json()
+        if not isinstance(sub, dict) or not str(sub.get('endpoint', '')).startswith('https://'):
+            raise HTTPException(400, 'bad subscription')
+        S().push.subscribe(sub)
+        return {'ok': True}
+
+    # ---- simulation --------------------------------------------------------------------------------------------------
+    @api.get('/api/sim')
+    def sim_state():
+        s = S()
+        return dict(s.clock.state(), open=s.db.one("SELECT COUNT(*) n FROM cards WHERE state='open'")['n'])
+
+    @api.post('/api/sim')
+    def sim_ctl(body: SimCtl):
+        s = S()
+        with s.engine.lock:
+            if body.speed is not None: s.clock.set_speed(body.speed)
+            if body.paused is True: s.clock.pause()
+            if body.paused is False: s.clock.resume()
+            if body.set: s.clock.set(parse(body.set))
+            if body.advance:
+                # step so batches close and undo windows pass in order, as they would in real time
+                end = s.clock.now() + D.timedelta(seconds=body.advance)
+                s.run_until(end, step_s=max(60, int(body.advance // 200)))
+            s.engine.tick()
+        return sim_state()
+
+    # ---- Slack Events API --------------------------------------------------------------------------------------------
+    secret = signing_secret if signing_secret is not None else os.environ.get('SLACK_SIGNING_SECRET')
+
+    @api.post('/slack/events')
+    async def slack_events(req: Request):
+        raw = await req.body()
+        if secret:
+            ts = req.headers.get('X-Slack-Request-Timestamp', '0')
+            sig = req.headers.get('X-Slack-Signature', '')
+            if not ts.isdigit() or abs(time.time() - int(ts)) > 300:
+                raise HTTPException(401, 'stale request')
+            want = 'v0=' + hmac.new(secret.encode(), f'v0:{ts}:'.encode() + raw, hashlib.sha256).hexdigest()
+            if not hmac.compare_digest(want, sig):
+                raise HTTPException(401, 'bad signature')
+        payload = json.loads(raw or b'{}')
+        if payload.get('type') == 'url_verification':
+            return {'challenge': payload.get('challenge')}
+        s = S()
+        with s.engine.lock:
+            ingest.slack_event(s.db, s.conn, payload)
+        return JSONResponse({'ok': True})
+
+    # ---- the PWA -----------------------------------------------------------------------------------------------------
+    @api.get('/')
+    def index():
+        return FileResponse(PWA_DIR / 'index.html', headers={'Cache-Control': 'no-cache'})
+
+    api.mount('/', StaticFiles(directory=PWA_DIR), name='pwa')
+    return api
+
+
+app = create_app()

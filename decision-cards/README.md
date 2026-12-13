@@ -1,26 +1,22 @@
-# Decision Deck (UI demo)
+# Decision Deck
 
-A minimal card UI for the decision assistant. It replays Mon Dec 7 with the three picked events (see
-`../demo-day-2026-12-07.md`). This is UI only: options, drafted messages and the voice transcript are scripted in
-`app.js` (`DECISIONS`).
+The phone app for the decision assistant: a PWA served by `../server`, which builds the cards, drafts the messages and
+sends them. Every card, option, proposal, send, Later block and calendar view comes from the server's `/api/*`. Nothing
+is scripted in the page.
 
 ## Run
 
-```
-cd decision-cards
-python3 -m http.server 8787 --bind 127.0.0.1
-```
-
-Open http://localhost:8787. On a desktop browser the app shows inside a phone frame, with a few gesture notes beside it.
-
-**On a phone over Tailscale.** Run this on the machine that's on the tailnet, alongside the server above:
+The server serves this folder. See `../server/README.md`:
 
 ```
-tailscale serve --bg 8787
+cd server && .venv/bin/uvicorn app.api:app --port 8765
 ```
 
-Then open the `https://<machine>.<tailnet>.ts.net` URL it prints. HTTPS also lets you install the app to the home
-screen ("Add to Home Screen").
+Open http://localhost:8765. On a desktop browser the app shows inside a phone frame. Next to it are gesture notes and
+buttons that advance the simulated clock (+15m, +1h, +4h, +1d). New cards join the deck as the clock moves.
+
+**On a phone over Tailscale:** run `tailscale serve --bg 8765` and open the `https://<machine>.<tailnet>.ts.net` URL it
+prints. HTTPS is needed for the mic, notifications and "Add to Home Screen".
 
 ## How it works
 
@@ -31,8 +27,7 @@ screen ("Add to Home Screen").
   follows, listing each action just taken with a check mark drawing in next to it. Then the next card is dealt.
 - **Swipe the other way** to go back to the decision.
 - **Tap any "who hears from you" row** to see the exact message that person will get, and edit it. Done saves; the row
-  is marked "edited", and the edited text is what's sent. One post that tags several people is edited once for all
-  of them. Drafts use Chris's real Dec 7 messages where he sent one.
+  is marked "edited", and the edited text is what the server sends.
 - **Keyboard and mic (bottom center, on every card):** use them to give an instruction by typing or by voice.
   - **Keyboard:** tapping it moves the card's description to the top and opens a text box. Sending is handled
     exactly like a voice note.
@@ -48,30 +43,32 @@ screen ("Add to Home Screen").
   "Later" section of `../APP-SPEC.md`:
   - **Length:** 5 minutes for a deferred decision (20 for a call, 10 otherwise).
   - **When:** 1 day after the ask arrived, near the same time of day. A sooner hard deadline wins.
-  - **Where:** the closest free slot in Central working hours (9 AM–6 PM), preferring the edges of his meetings. This
-    uses his real Dec 8–11 calendar (`calendar-data.js`, generated from `data/A_attention/calendar.json`).
+  - **Where:** the closest free slot in Central working hours (9 AM–6 PM), never in the past, preferring the edges of
+    his meetings. The day view is his calendar from `/api/calendar`.
   - **Adjusting:** day and length chips recompute the slot. Tapping the day view moves the block.
   - **Acknowledgement:** an optional "Let them know" message, off by default (APP-SPEC open question 6).
   - One tap on "Remind me Tue 2:30 PM" adds the `◆ Decide: …` block. Back, or any swipe, returns to the decision.
-- **Open thread** ("From <sender> via Slack ↗", under the top buttons) opens the platform's app on a phone. It
-  changes nothing: no messages are marked read and the card stays put. The real app will open the exact message.
-- When the last card is done, a check mark draws itself, followed by a summary comparing each choice with what Chris
-  actually did on Dec 7.
+- **Open thread** ("From <sender> via Slack ↗", under the top buttons) opens the message's permalink from the server,
+  or the platform's app on a phone when there is none. It changes nothing: no messages are marked read and the card
+  stays put.
+- **Sending** goes to the server first. If a message still has a blank only Chris can fill (`[your time]`), a text
+  box asks for it. If a recipient can't be reached, the card springs back with the reason. After a send, an **Undo**
+  bar stays up for the server's undo window (5 s). Nothing leaves until that window closes.
+- **Voice** uses the phone's own speech recognition (Web Speech API). Only the text goes to the server, which drafts the
+  proposal. Where speech recognition isn't available, the keyboard does the same thing.
+- **A failed send** reopens the card with the error on it. Swiping again retries.
+- When the last card is done, a check mark draws itself, followed by a summary of what was decided and sent, and a
+  "Turn on notifications" button (Web Push; iOS asks for permission only from a tap). The page checks every 10 s
+  for new cards. Tapping a notification opens the deck on that card (`/?card=<id>`).
 - **Keyboard (desktop):** ← / → swipe, hold Space to talk (or tap the keyboard icon to type), X dismisses, R reminds, O opens the thread, Esc closes a proposal.
-
-## Demo script
-
-The demo walkthrough is kept with the private demo data (`demo-data.js`), not in the repo.
 
 ## Files
 
 - `index.html`: the page shell.
 - `styles.css`: the styles.
-- `calendar-data.js`: Chris's Dec 7–12 calendar in Central time, generated from the export. Private: gitignored.
-- `demo-data.js`: the demo deck (`DECISIONS`, `DRAFTS`). Private: gitignored. Copy `demo-data.example.js` to start.
-- `app.js`: rendering, gestures and motion. Flips run in JavaScript, so the face that's turned away is always hidden.
+- `app.js`: API calls, gestures and motion. Flips run in JavaScript, so the face that's turned away is always hidden.
 - `fonts/`: self-hosted Fraunces and Inter (OFL licence).
-- `sw.js`: offline cache that tries the network first.
+- `sw.js`: pass-through worker (makes the app installable, never serves a saved copy), plus push and notification-tap handlers.
 - `manifest.webmanifest`, `icon.svg`: the PWA manifest and icon.
 
 ## If the phone shows an old build

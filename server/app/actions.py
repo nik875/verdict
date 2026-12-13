@@ -1,0 +1,344 @@
+"""What Chris does with a card, and carrying it out.
+
+- decide: one of the two options, or a voice/keyboard proposal. Placeholders must be filled, every action must resolve
+  to a real destination, and the sends wait in the outbox for an undo window before they go.
+- undo, dismiss, revise (voice or keyboard -> proposal), later (calendar block, optional acknowledgement).
+- process_outbox: executes due rows, then finishes each decision: read state on success, a visible failure otherwise.
+
+Every agent-sent message ends with TAG, added here, so the text Chris approved is exactly the text that goes out.
+"""
+from __future__ import annotations
+
+import datetime as D
+import json
+import re
+import uuid
+
+from . import contract as C
+from . import later as L
+from .pipeline import card_messages, fmt, load_card
+from .recipients import card_context, resolve, resolve_all
+from .timeutil import iso, parse
+
+TAG = "— sent by Chris's assistant"
+PLACEHOLDER = re.compile(r'\[[^\[\]\n]{1,60}\]')
+DEFAULT_UNDO_S = 5
+
+
+class ActionError(Exception):
+    def __init__(self, status: int, detail):
+        super().__init__(str(detail)); self.status, self.detail = status, detail
+
+
+def with_tag(text: str) -> str:
+    return f'{text.rstrip()}\n{TAG}'
+
+
+def placeholders(actions: list[dict]) -> list[str]:
+    seen = []
+    for a in actions:
+        for p in PLACEHOLDER.findall(a.get('text') or ''):
+            if p not in seen: seen.append(p)
+    return seen
+
+
+def fill(actions: list[dict], fills: dict | None) -> list[dict]:
+    fills = fills or {}
+    out = []
+    for a in actions:
+        t = a.get('text') or ''
+        for p, v in fills.items():
+            if v and v.strip():
+                t = t.replace(p, v.strip())
+        out.append(dict(a, text=t))
+    return out
+
+
+class Actions:
+    def __init__(self, db, conn, llm, push, clock, voice_model: str = 'sonnet'):
+        self.db, self.conn, self.llm, self.push, self.clock = db, conn, llm, push, clock
+        self.voice_model = voice_model
+
+    def _now(self) -> D.datetime: return self.clock.now()
+
+    def _card(self, card_id: str, states=('open',)) -> dict:
+        c = load_card(self.db, card_id)
+        if not c:
+            raise ActionError(404, 'card not found')
+        if states and c['state'] not in states:
+            raise ActionError(409, f"card is {c['state']}")
+        return c
+
+    def _ctx(self, card): return card_context(self.db, card['conv_id'])
+
+    # ---- decide ------------------------------------------------------------------------------------------------------
+    def chosen(self, card: dict, choice: str, proposal_id: str | None = None) -> tuple[str, list[dict]]:
+        if choice in ('left', 'right'):
+            o = card['content']['options'][0 if choice == 'left' else 1]
+            return o['label'], o['actions']
+        if choice == 'proposal':
+            p = self.db.one('SELECT * FROM proposals WHERE id=? AND card_id=?', (proposal_id, card['id']))
+            if not p:
+                raise ActionError(404, 'proposal not found')
+            return p['summary'], json.loads(p['actions'])
+        raise ActionError(400, f'unknown choice {choice!r}')
+
+    def decide(self, card_id: str, choice: str, fills: dict | None = None, proposal_id: str | None = None,
+               edits: dict | None = None) -> dict:
+        """edits: {action index: text} from the message editor; replaces that draft before blanks are checked."""
+        card = self._card(card_id)
+        label, actions = self.chosen(card, choice, proposal_id)
+        actions = list(actions)
+        for k, text in (edits or {}).items():
+            i = int(k)
+            if not 0 <= i < len(actions) or not str(text).strip():
+                raise ActionError(422, f'no message {k} to edit')
+            actions[i] = dict(actions[i], text=str(text).strip())
+        actions = fill(actions, fills)
+        left = placeholders(actions)
+        if left:
+            raise ActionError(422, {'unfilled': left})
+        ctx = self._ctx(card)
+        actions = [resolve(self.db, self.conn, ctx, {k: a[k] for k in ('verb', 'to', 'text')}) for a in actions]
+        blocked = [a for a in actions if a.get('blocked')]
+        if blocked:
+            raise ActionError(409, {'blocked': [a['blocked'] for a in blocked]})
+        now = self._now()
+        did = 'd' + uuid.uuid4().hex[:12]
+        after = now + D.timedelta(seconds=self.db.get('undo_seconds', DEFAULT_UNDO_S))
+        with self.db.tx() as db:
+            db.x("INSERT INTO decisions(id, card_id, choice, label, status, created_ts, execute_after) "
+                 "VALUES(?,?,?,?, 'pending', ?, ?)", (did, card_id, choice, label, iso(now), iso(after)))
+            for a in actions:
+                if a['verb'] == 'calendar':
+                    slot = L.suggest(self.conn.google, card, now, minutes=30)
+                    target = dict(a['target'], start=slot['start'], end=slot['end'], title=f"◆ {a['text']}",
+                                  description=self._block_description(card))
+                    db.x("INSERT INTO outbox(decision_id, card_id, kind, target, text, execute_after) "
+                         "VALUES(?,?,'calendar',?,?,?)", (did, card_id, json.dumps(target), target['title'], iso(after)))
+                else:
+                    db.x("INSERT INTO outbox(decision_id, card_id, kind, target, text, execute_after) "
+                         "VALUES(?,?,'send',?,?,?)", (did, card_id, json.dumps(dict(a['target'], who=a['who'],
+                                                                                         verb=a['verb'])),
+                                                      with_tag(a['text']), iso(after)))
+            db.x("UPDATE cards SET state='decided', decided_by=?, closed_ts=?, updated_ts=? WHERE id=?",
+                 (f'app:{did}', iso(now), iso(now), card_id))
+        return {'decision_id': did, 'undo_until': iso(after), 'label': label,
+                'actions': [{'ch': a['verb'], 'who': a['who'], 'what': a['text']} for a in actions]}
+
+    def undo(self, decision_id: str) -> dict:
+        d = self.db.one('SELECT * FROM decisions WHERE id=?', (decision_id,))
+        if not d:
+            raise ActionError(404, 'decision not found')
+        if d['status'] != 'pending' or self._now() >= parse(d['execute_after']):
+            raise ActionError(409, 'too late to undo')
+        with self.db.tx() as db:
+            db.x("UPDATE outbox SET status='cancelled' WHERE decision_id=? AND status='pending'", (decision_id,))
+            db.x("UPDATE decisions SET status='undone' WHERE id=?", (decision_id,))
+            if d['choice'] == 'later':
+                db.x("UPDATE cards SET state='open', later_start=NULL, later_end=NULL WHERE id=?", (d['card_id'],))
+            else:
+                db.x("UPDATE cards SET state='open', decided_by=NULL, closed_ts=NULL WHERE id=?", (d['card_id'],))
+        return {'ok': True, 'card_id': d['card_id']}
+
+    def retry(self, decision_id: str) -> dict:
+        d = self.db.one('SELECT * FROM decisions WHERE id=?', (decision_id,))
+        if not d or d['status'] != 'failed':
+            raise ActionError(409, 'nothing to retry')
+        now = iso(self._now())
+        with self.db.tx() as db:
+            db.x("UPDATE outbox SET status='pending', execute_after=?, error=NULL WHERE decision_id=? AND status='failed'",
+                 (now, decision_id))
+            db.x("UPDATE decisions SET status='pending', execute_after=? WHERE id=?", (now, decision_id))
+            state = 'later' if d['choice'] == 'later' else 'decided'
+            db.x('UPDATE cards SET state=? WHERE id=?', (state, d['card_id']))
+        return {'ok': True}
+
+    # ---- dismiss -----------------------------------------------------------------------------------------------------
+    def dismiss(self, card_id: str) -> dict:
+        self._card(card_id)
+        now = self._now()
+        self.db.x("UPDATE cards SET state='dismissed', closed_ts=?, muted_until=?, updated_ts=? WHERE id=?",
+                  (iso(now), iso(now + D.timedelta(days=7)), iso(now), card_id))
+        return {'ok': True}
+
+    # ---- voice / keyboard --------------------------------------------------------------------------------------------
+    def voice_input(self, card: dict, transcript: str, base: str | None) -> str:
+        c, src = card['content'], card['content']['source']
+        verb = 'email' if src['platform'] == 'Email' else 'slack'
+        reply_in = c.get('asker') if src.get('conv_type') in ('dm', 'email') else src['chat']
+        lines = ['CARD:', f"Title: {c['title']}", f"Asker: {c.get('asker')}",
+                 f"Conversation: {src['chat']} ({src['platform'].lower()} {src.get('conv_type')})", f'Verb: {verb}',
+                 f'Reply in: {reply_in}', f"Summary: {c['summary']}"]
+        if base in ('left', 'right'):
+            o = c['options'][0 if base == 'left' else 1]
+            lines.append(f"Chris is changing this option: {o['label']}")
+            lines += [f"  - {a['verb']} {a['to']}: \"{a['text']}\"" for a in o['actions']]
+        elif base:
+            p = self.db.one('SELECT * FROM proposals WHERE id=?', (base,))
+            if p:
+                lines.append(f"Chris is changing his earlier plan: {p['summary']}")
+                lines += [f"  - {a['verb']} {a['to']}: \"{a['text']}\"" for a in json.loads(p['actions'])]
+        msgs = card_messages(self.db, card['id'])[-12:]
+        lines += ['', 'CONVERSATION:'] + [fmt(m) for m in msgs]
+        lines += ['', 'TRANSCRIPT:', transcript.strip()]
+        return '\n'.join(lines)
+
+    def revise(self, card_id: str, transcript: str, base: str | None = None) -> dict:
+        card = self._card(card_id)
+        if not transcript or not transcript.strip():
+            raise ActionError(400, 'empty transcript')
+        out = self.llm.call(C.VOICE_SYSTEM, self.voice_input(card, transcript, base), C.VOICE_SCHEMA,
+                            model=self.voice_model)
+        actions = resolve_all(self.db, self.conn, self._ctx(card), out.get('actions') or [])
+        pid = 'p' + uuid.uuid4().hex[:12]
+        self.db.x('INSERT INTO proposals(id, card_id, base, transcript, summary, actions, clarify, created_ts) '
+                  'VALUES(?,?,?,?,?,?,?,?)', (pid, card_id, base, transcript.strip(), out.get('summary') or '',
+                                              json.dumps(actions), out.get('clarify'), iso(self._now())))
+        return {'id': pid, 'summary': out.get('summary') or '', 'clarify': out.get('clarify'), 'actions': actions,
+                'transcript': transcript.strip()}
+
+    # ---- later -------------------------------------------------------------------------------------------------------
+    def _block_description(self, card: dict) -> str:
+        c = card['content']
+        opts = '\n'.join(f"• {o['label']}" for o in c['options'])
+        link = c['source'].get('open_url') or ''
+        return f"{c['summary']}\n\nOptions:\n{opts}\n\n{link}\n\nAdded by decision app · card {card['id']}"
+
+    def later(self, card_id: str, start: str, minutes: int, ack: bool = False, ack_text: str | None = None) -> dict:
+        card = self._card(card_id)
+        s = parse(start)
+        e = s + D.timedelta(minutes=int(minutes))
+        now = self._now()
+        if minutes <= 0 or minutes > 240:
+            raise ActionError(400, 'length must be 1-240 minutes')
+        if e <= now:
+            raise ActionError(400, 'that time has passed')
+        did = 'd' + uuid.uuid4().hex[:12]
+        target = {'type': 'calendar', 'start': iso(s), 'end': iso(e), 'title': f"◆ Decide: {card['content']['title']}",
+                  'description': self._block_description(card)}
+        ack_action = None
+        if ack:
+            src = card['content']['source']
+            verb = 'email' if src['platform'] == 'Email' else 'slack'
+            to = card['content'].get('asker') if src.get('conv_type') in ('dm', 'email') else src['chat']
+            ack_action = resolve(self.db, self.conn, self._ctx(card), {'verb': verb, 'to': to,
+                                                                       'text': (ack_text or '').strip()})
+            if not ack_action['text'] or ack_action.get('blocked'):
+                raise ActionError(409, {'blocked': [ack_action.get('blocked') or 'empty acknowledgement']})
+        with self.db.tx() as db:
+            db.x("INSERT INTO decisions(id, card_id, choice, label, status, created_ts, execute_after) "
+                 "VALUES(?,?,'later',?, 'pending', ?, ?)", (did, card_id, target['title'], iso(now), iso(now)))
+            db.x("INSERT INTO outbox(decision_id, card_id, kind, target, text, execute_after) VALUES(?,?,'calendar',?,?,?)",
+                 (did, card_id, json.dumps(target), target['title'], iso(now)))
+            if ack_action:
+                db.x("INSERT INTO outbox(decision_id, card_id, kind, target, text, execute_after) VALUES(?,?,'send',?,?,?)",
+                     (did, card_id, json.dumps(dict(ack_action['target'], who=ack_action['who'],
+                                                    verb=ack_action['verb'])), with_tag(ack_action['text']), iso(now)))
+            db.x("UPDATE cards SET state='later', later_start=?, later_end=?, updated_ts=? WHERE id=?",
+                 (iso(s), iso(e), iso(now), card_id))
+        return {'decision_id': did, 'start': iso(s), 'end': iso(e)}
+
+    # ---- executor ----------------------------------------------------------------------------------------------------
+    def process_outbox(self) -> int:
+        now = iso(self._now())
+        rows = self.db.all("SELECT o.* FROM outbox o JOIN decisions d ON d.id=o.decision_id "
+                           "WHERE o.status='pending' AND o.execute_after<=? AND d.status='pending' ORDER BY o.id", (now,))
+        for r in rows:
+            self._execute(r)
+        for did in sorted({r['decision_id'] for r in rows}):
+            self._finish(did)
+        return len(rows)
+
+    def _execute(self, r: dict):
+        t = json.loads(r['target'])
+        pid, err = None, None
+        try:
+            if r['kind'] == 'calendar':
+                ev = self.conn.google.calendar_insert({
+                    'summary': t['title'], 'description': t.get('description', ''), 'colorId': '5',
+                    'start': {'dateTime': t['start'], 'timeZone': 'America/Chicago'},
+                    'end': {'dateTime': t['end'], 'timeZone': 'America/Chicago'},
+                    'extendedProperties': {'private': {'source': 'decision-app', 'card_id': r['card_id']}},
+                    'reminders': {'useDefault': True}})
+                if 'error' in ev: err = ev['error'].get('message', 'calendar error')
+                else: pid = f"gcal:{ev['id']}"
+            elif t['type'] == 'slack':
+                sa = self.conn.slack[t['account']]
+                channel = t.get('channel')
+                if not channel:
+                    o = sa.client.call('conversations.open', users=t['user'])
+                    if not o.get('ok'): raise RuntimeError(o.get('error'))
+                    channel = o['channel']['id']
+                p = {'channel': channel, 'text': r['text']}
+                if t.get('thread_ts'): p['thread_ts'] = t['thread_ts']
+                res = sa.client.call('chat.postMessage', **p)
+                if not res.get('ok'): err = res.get('error', 'slack error')
+                else: pid = f"slack:{sa.team_id}:{channel}:{res['ts']}"
+            elif t['type'] == 'email':
+                res = self.conn.google.gmail_send(t['to'], t.get('subject', ''), r['text'], t.get('thread_id'),
+                                                  t.get('in_reply_to'))
+                if 'error' in res: err = res['error'].get('message', 'gmail error')
+                else: pid = f"gmail:{res['id']}"
+            else:
+                err = f"unknown target {t['type']}"
+        except Exception as e:  # noqa: BLE001 - any failure is recorded on the row and shown on the card
+            err = str(e) or e.__class__.__name__
+        self.db.x("UPDATE outbox SET status=?, platform_id=?, error=?, attempts=attempts+1, done_ts=? WHERE id=?",
+                  ('failed' if err else 'sent', pid, err, iso(self._now()), r['id']))
+        if pid and r['kind'] == 'calendar':
+            self.db.x('UPDATE cards SET later_event_id=COALESCE(later_event_id, ?) WHERE id=?',
+                      (pid.removeprefix('gcal:'), r['card_id']))
+        # the platform may already have delivered our own message as an event; flag it so it never counts as Chris
+        if pid:
+            self.db.x('UPDATE messages SET app_sent=1 WHERE id=?', (pid,))
+
+    def _finish(self, did: str):
+        rows = self.db.all('SELECT * FROM outbox WHERE decision_id=?', (did,))
+        if any(r['status'] == 'pending' for r in rows):
+            return
+        d = self.db.one('SELECT * FROM decisions WHERE id=?', (did,))
+        failed = [r for r in rows if r['status'] == 'failed']
+        if failed:
+            self.db.x("UPDATE decisions SET status='failed' WHERE id=?", (did,))
+            card = load_card(self.db, d['card_id'])
+            who = ', '.join(json.loads(r['target']).get('who') or 'your calendar' for r in failed)
+            card['content']['error'] = f"Couldn't send to {who}: {failed[0]['error']}"
+            card['content']['failed_decision'] = did
+            self.db.x("UPDATE cards SET state='open', content=? WHERE id=?", (json.dumps(card['content']), card['id']))
+            self.push.notify(load_card(self.db, card['id']), 'failed')
+            return
+        self.db.x("UPDATE decisions SET status='done' WHERE id=?", (did,))
+        card = load_card(self.db, d['card_id'])
+        if 'error' in card['content']:
+            card['content'].pop('error'); card['content'].pop('failed_decision', None)
+            self.db.x('UPDATE cards SET content=? WHERE id=?', (json.dumps(card['content']), card['id']))
+        if d['choice'] != 'later' and any(r['kind'] == 'send' for r in rows):
+            self.mark_read(card)
+
+    # ---- read state --------------------------------------------------------------------------------------------------
+    def mark_read(self, card: dict):
+        """Mark the card's presented messages read. Gmail is per message. Slack is a per-conversation cursor, moved only
+        if every unread inbound message up to it was presented on a card Chris decided in the app."""
+        shown = [m for m in card_messages(self.db, card['id'], presented_only=True) if not m['is_chris']]
+        for m in shown:
+            if m['source'] == 'email' and self.conn.google:
+                self.conn.google.gmail_modify(json.loads(m['ref'])['gmail_id'], remove_labels=['UNREAD'])
+        slack = [m for m in shown if m['source'] == 'slack']
+        if not slack:
+            return
+        newest = max(slack, key=lambda m: m['ts'])
+        conv = newest['conv_id']
+        cur = (self.db.one('SELECT ts FROM read_cursors WHERE conv_id=?', (conv,)) or {}).get('ts', '')
+        unread = self.db.all('SELECT id FROM messages WHERE conv_id=? AND is_chris=0 AND ts>? AND ts<=?',
+                             (conv, cur, newest['ts']))
+        ok_ids = {r['message_id'] for r in self.db.all(
+            "SELECT cm.message_id FROM card_messages cm JOIN cards c ON c.id=cm.card_id "
+            "WHERE c.conv_id=? AND cm.presented=1 AND c.state='decided' AND c.decided_by LIKE 'app:%'", (conv,))}
+        if any(u['id'] not in ok_ids for u in unread):
+            return
+        ref = json.loads(newest['ref'])
+        sa = self.conn.slack.get(newest['account'])
+        if sa and sa.client.call('conversations.mark', channel=ref['channel'], ts=ref['ts']).get('ok'):
+            self.db.x('INSERT INTO read_cursors(conv_id, ts) VALUES(?,?) ON CONFLICT(conv_id) DO UPDATE SET ts=excluded.ts',
+                      (conv, newest['ts']))

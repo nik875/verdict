@@ -1,0 +1,63 @@
+"""The set of connected accounts. Each Slack workspace has a client with `call(method, **params)`, the Web API
+signature; Google has one client with Gmail and Calendar methods. In the simulation these are the stubs; in production
+they are HTTP clients with the same methods.
+
+Also keeps small caches the pipeline needs: workspace identity (auth.test), user names, conversation names.
+"""
+from __future__ import annotations
+
+import re
+
+from .identity import CHRIS_EMAIL
+
+
+class SlackAccount:
+    def __init__(self, account: str, client):
+        self.account = account
+        self.client = client
+        a = client.call('auth.test')
+        if not a.get('ok'):
+            raise RuntimeError(f'slack auth.test failed for {account}: {a}')
+        self.team_id = a['team_id']
+        self.team = a['team']
+        self.chris = a['user_id']
+        self.domain = re.sub(r'^https://([^.]+)\.slack\.com/?$', r'\1', a['url'])
+        self.users: dict[str, str] = {}
+        self.channels: dict[str, dict] = {}
+        self.refresh()
+
+    def refresh(self):
+        r = self.client.call('users.list')
+        self.users = {u['id']: u.get('real_name') or u['name'] for u in r.get('members', []) if not u.get('deleted')}
+        r = self.client.call('conversations.list', types='im,mpim,public_channel,private_channel')
+        self.channels = {c['id']: c for c in r.get('channels', [])}
+
+    def user_name(self, uid: str) -> str:
+        if uid not in self.users:
+            r = self.client.call('users.info', user=uid)
+            if r.get('ok'):
+                self.users[uid] = r['user'].get('real_name') or uid
+        return self.users.get(uid, uid)
+
+    def channel(self, cid: str) -> dict:
+        if cid not in self.channels:
+            r = self.client.call('conversations.info', channel=cid)
+            self.channels[cid] = r['channel'] if r.get('ok') else {'id': cid, 'name': cid}
+        return self.channels[cid]
+
+    def conv_id(self, channel: str) -> str:
+        return f'slack:{self.team_id}:{channel}'
+
+    def permalink(self, channel: str, ts: str) -> str:
+        return f"https://{self.domain}.slack.com/archives/{channel}/p{ts.replace('.', '')}"
+
+
+class Connectors:
+    def __init__(self, slack_clients: dict | None = None, google=None, email_account: str = f'email:{CHRIS_EMAIL}'):
+        self.slack: dict[str, SlackAccount] = {acc: SlackAccount(acc, c) for acc, c in (slack_clients or {}).items()}
+        self.google = google
+        self.email_account = email_account if google else None
+        self.chris_email = email_account.split(':', 1)[1] if google else None
+
+    def slack_by_team(self, team_id: str) -> SlackAccount | None:
+        return next((s for s in self.slack.values() if s.team_id == team_id), None)

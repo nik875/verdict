@@ -1,0 +1,67 @@
+# Decision app server
+
+The backend from `../BACKEND-PLAN.md`: ingest, the card pipeline, sends with an undo window, Later blocks, push, and
+the API the phone app (`../decision-cards`) talks to.
+
+**Nothing from the dataset is committed.** The stubs read the export from `$HACKATHON_DATA` (default `<repo>/data`).
+Names come from `private/roster.md` in `$HACKATHON_PRIVATE` (default `<repo>/private`), the same file the eval prompts
+use; `CHRIS_NAME` and `CHRIS_EMAIL` are environment variables. All of these are gitignored or unset by default, and the
+app falls back to generic placeholders. The tests pick the people and channels they need from the export by role at run
+time. Without the export and roster, only the tests marked `no_data` run, and the rest skip.
+
+**Right now everything outside this process is a stub.** Slack and Google calls go to `app/stubs/`, which answer from
+the historical export as of the simulated time of the call. Messages Chris "sends" show up in later history and
+events, as they would for real. The model calls (frame, route, voice) go to `app/stubs/llm_stub.py`, which returns
+deterministic, schema-valid output. No network calls, and no model calls.
+
+## Run
+
+```
+cd server
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+export HACKATHON_DATA=/path/to/data           # the unzipped export
+export HACKATHON_PRIVATE=/path/to/private     # holds roster.md
+.venv/bin/python -m pytest -q tests          # all on stubs, about 2 s
+.venv/bin/uvicorn app.api:app --port 8765    # then open http://localhost:8765
+```
+
+Environment variables:
+
+- `SIM_START`: ISO start time of the simulated clock. Defaults to Thu Dec 10 2026, 08:00 Central.
+- `SIM_SPEED`: how fast the clock runs (1 = real time).
+- `SIM_PAUSED=1`: the clock moves only through `POST /api/sim`.
+- `PUSH=off`: no Web Push. Otherwise VAPID keys are created in `data/vapid`.
+- `SLACK_SIGNING_SECRET`: checks signatures on `/slack/events`.
+
+The database is in memory, and a restart replays from `SIM_START`.
+
+## Layout
+
+- `app/engine.py`: `Engine.tick()` runs ingest, the pipeline, the outbox, expiry, Later resurfacing and the purge.
+  `SimApp` wires it all to the stubs and the simulated clock.
+- `app/pipeline.py`: batches messages, frames cards, absorbs follow-ups, re-frames and withdraws.
+- `app/actions.py`: decide, undo, retry, dismiss, voice revise, Later, the outbox executor, and the read rule.
+- `app/recipients.py`, `app/later.py`, `app/push.py`, `app/ingest.py`, `app/db.py`, `app/timeutil.py`.
+- `app/contract.py`: the prompt and schema contract, loaded from the eval source, so the app and the eval can't drift
+  apart.
+- `app/ui.py`, `app/api.py`: the API shapes the deck draws, and the FastAPI app (which also serves `../decision-cards`).
+
+## API
+
+| | |
+|---|---|
+| `GET /api/deck` | open cards, oldest first, plus `now_local` |
+| `POST /api/cards/{id}/decide` | `{choice: left\|right\|proposal, proposal_id?, fills?}` → `{decision_id, undo_until, actions}`; 409 if a recipient is blocked, 422 if a `[blank]` is unfilled |
+| `POST /api/decisions/{id}/undo` / `retry` | inside the undo window / after a failed send |
+| `POST /api/cards/{id}/revise` | `{transcript, base}`: a voice or typed note becomes a proposal |
+| `POST /api/cards/{id}/later` | `{day, m, minutes, ack, ack_text}`: a `◆ Decide:` calendar block |
+| `POST /api/cards/{id}/dismiss` | Chris handles it; muted for 7 days |
+| `GET /api/calendar?start&days` | busy blocks for the Later day view |
+| `GET /api/push/key`, `POST /api/push/subscribe` | Web Push |
+| `GET/POST /api/sim` | read the simulated clock, or advance or set it |
+| `POST /slack/events` | Slack Events API (signature check, URL verification) |
+
+## Next, once the code is right
+
+Swap the stubs for a real Anthropic SDK adapter (same `call(system, user, schema, model)` interface), then for real Slack
+and Google clients behind `Connectors`.
