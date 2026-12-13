@@ -10,7 +10,6 @@ The trade-off: it works only while the Mac is awake and online. The installer ke
 
 | File | What it is |
 |---|---|
-| `setup.sh` | **The whole setup in one command**, from the operator's computer: tunnel, Access, install over ssh, Slack app, checks. For agents: [AGENTS.md](AGENTS.md) |
 | `install.sh` | Install or update, run on the Mac as its user (no sudo). Also runs on Linux (systemd user services) for testing in a VM |
 | `verdict` | The command it installs: `status`, `logs`, `set KEY=value`, `check` (also tells whether the mic is ready), `add-user`, `update [ref]`, `rollback`, `url`, `uninstall` |
 | `run-server`, `run-tunnel` | What the services run |
@@ -34,8 +33,9 @@ Everything goes in `~/Library/Application Support/Verdict` (code, data, speech m
 
 ## Setup
 
-The quick way is `setup.sh` with a settings file; [AGENTS.md](AGENTS.md) has the full runbook. These are the same steps
-done by hand:
+Steps 1 and 2 are done by whoever holds the Cloudflare zone and makes the Slack app (the operator), on their own
+computer; their tokens never go to the Mac. The operator then sends the user four values privately: the tunnel token
+and the Slack app's Client ID, Client Secret and Signing Secret. Step 3 is the user's, on their Mac.
 
 1. **The tunnel** (on any machine, with a Cloudflare API token for the zone; scopes listed in `tunnel.sh`):
 
@@ -64,18 +64,30 @@ done by hand:
    post (`chat:write`, `chat:write.public`). Copy the Client ID, Client Secret and Signing Secret. A workspace that
    requires admin approval for apps needs that approval before the user can connect it.
 
-3. **The install** (on the Mac, in Terminal, as the user):
+3. **The install** (on the Mac, in Terminal, as the user, logged in at its screen):
 
    ```
-   curl -fsSL https://raw.githubusercontent.com/nik875/verdict/main/server/deploy/local/install.sh | \
-     VERDICT_USER=chris TUNNEL_TOKEN=… PUBLIC_URL=https://verdict-chris.example.com \
-     SLACK_CLIENT_ID=… SLACK_CLIENT_SECRET=… SLACK_SIGNING_SECRET=… bash
+   curl -fsSL https://raw.githubusercontent.com/nik875/verdict/main/server/deploy/local/install.sh | VERDICT_USER=chris bash
    ```
 
-   It prints the sign-in password once. If Claude Code isn't signed in yet, run `claude` once and sign in.
+   It prints the sign-in password once. Then the four values, pasted rather than typed into the command so they
+   don't end up in the shell's history (finish with Ctrl-D):
 
-4. `~/Library/Application\ Support/Verdict/bin/verdict status` shows `online http 200` once the tunnel is up (a
-   request from outside first passes Access, so expect Cloudflare's sign-in page at the address in a browser).
+   ```
+   ~/Library/Application\ Support/Verdict/bin/verdict set -
+   TUNNEL_TOKEN=…
+   PUBLIC_URL=https://verdict-chris.example.com
+   SLACK_CLIENT_ID=…
+   SLACK_CLIENT_SECRET=…
+   SLACK_SIGNING_SECRET=…
+   ```
+
+4. If Claude Code isn't signed in yet, run `claude` once and sign in. `verdict check --claude` makes one real call to
+   Claude; if the login items can't use that sign-in, run `claude setup-token` and `verdict set
+   CLAUDE_CODE_OAUTH_TOKEN=…`.
+
+5. `verdict status` shows `online http 200` once the tunnel is up (a request from outside first passes Access, so
+   expect Cloudflare's sign-in page at the address in a browser).
 
 Then the user opens the address on their phone: the Cloudflare email code, then Verdict's sign-in, Connect Slack, Add
 to Home Screen, notifications.
@@ -98,28 +110,14 @@ with `launchctl list | grep verdict` and `lsof -nP -iTCP -sTCP:LISTEN | grep -i 
 
 ## Removing it completely
 
-One command, from wherever `setup.sh` was run:
-
-```
-server/deploy/local/setup.sh --remove <settings file>
-```
-
-It removes, in order:
-1. **On the Mac:** each connected Slack workspace is disconnected, which hands its tokens back to Slack so they stop
-   working at once. Then the three login items and the whole `~/Library/Application Support/Verdict` folder (code,
-   settings, messages, cards, passwords) are deleted. It checks afterwards that nothing is left.
-2. **The Slack app.**
-3. **On Cloudflare:** the Access policy, the DNS name and the tunnel.
-
-What stays: Claude Code (it was there before), and the settings file on the operator's computer, which holds the
-operator's tokens; delete it once they're not needed.
-
-By hand, without `setup.sh`:
-1. On the Mac: `~/Library/Application\ Support/Verdict/bin/verdict uninstall --data`. It does all of step 1.
-   (`verdict uninstall` without `--data` only stops it and keeps the data.)
-2. At https://api.slack.com/apps: open the app, Basic Information, Delete App.
-3. In Cloudflare: `CF_API_TOKEN=… CF_ACCOUNT_ID=… server/deploy/local/tunnel.sh --remove <hostname>`, or delete the
-   tunnel, the DNS record and the two Access applications in the dashboard.
+1. **On the Mac** (the user): `~/Library/Application\ Support/Verdict/bin/verdict uninstall --data`. Each connected
+   Slack workspace is disconnected first, which hands its tokens back to Slack so they stop working at once; then the
+   three login items and the whole `~/Library/Application Support/Verdict` folder (code, settings, messages, cards,
+   passwords, speech model) are deleted. (`verdict uninstall` without `--data` only stops it and keeps the data.)
+   Claude Code stays: it isn't Verdict's.
+2. **The Slack app** (the operator): at https://api.slack.com/apps, open the app, Basic Information, Delete App.
+3. **On Cloudflare** (the operator): `CF_API_TOKEN=… CF_ACCOUNT_ID=… server/deploy/local/tunnel.sh --remove <hostname>`
+   deletes the Access policy, the DNS name and the tunnel; or delete them in the dashboard.
 
 ## Updates
 

@@ -6,8 +6,7 @@
 #   verdict restart
 #   verdict set KEY=value ...      change settings (verdict.env), restart, check
 #   verdict set -                  the same, reading KEY=value lines from stdin (keeps secrets off the command line)
-#   verdict has KEY                exit 0 if that setting has a value (prints nothing)
-#   verdict check [--claude] [--json]   the readiness check; --claude makes one real call to Claude, --json for agents
+#   verdict check [--claude] [--json]   the readiness check; --claude makes one real call to Claude, --json for scripts
 #   verdict add-user NAME          a sign-in account; prints its password once
 #   verdict update [REF]           install another release (default: main); `verdict rollback` puts the last one back
 #   verdict url                    the public address (for TUNNEL=quick, the current trycloudflare one)
@@ -76,7 +75,6 @@ case $cmd in
     svc restart server; [ $tunnel = 1 ] && svc restart tunnel
     sleep 3; check || true ;;
   check) check "$@" ;;
-  has) [ -n "$(get "${1:?usage: verdict has KEY}")" ] ;;
   get) get "${1:?usage: verdict get KEY}"; echo ;;
   add-user)
     n=${1:?usage: verdict add-user NAME}
@@ -100,5 +98,5 @@ case $cmd in
         echo "couldn't disconnect the accounts; their tokens die with the Slack app (delete it at api.slack.com/apps)"
       rm -rf "$VH"; echo "removed Verdict: the services, the code, the settings and all the data"
     else echo "services removed; the data is still in $VH (verdict uninstall --data removes it)"; fi ;;
-  *) sed -n '2,19p' "$0"; exit 2 ;;
+  *) awk 'NR > 1 && !/^#/ {exit} NR > 1' "$0"; exit 2 ;;
 esac
