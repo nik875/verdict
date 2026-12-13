@@ -85,7 +85,7 @@ a.conn:active { opacity: .8; }
 .acct-foot .setup-primary { margin: 0; }
 .acct-out { background: none; border: 1px solid #2c3038; color: #e0675d; }
 
-/* Tutorial (app.js runTutorial): the sample card, a coach line under it, and "Nothing is sent" + Skip in the top bar. */
+/* Tutorial (app.js runTutorial): the sample card, a coach line under it, and Skip in the top bar. */
 .app.in-tutorial .count, .app.in-tutorial .avatar { visibility: hidden; }
 .app.in-tutorial .deck-slot, .app.in-tutorial .slot:not(.tut), .app.in-tutorial .end { visibility: hidden; }   /* the real queue stays out of sight */
 .tut-bar {
@@ -94,7 +94,7 @@ a.conn:active { opacity: .8; }
 }
 /* "Tutorial" is unmistakable: one amber tag on the sample card's top edge */
 .slot.tut .card-wrap::after {
-  content: 'Tutorial · sample card'; position: absolute; z-index: 5; left: 50%; top: 0; transform: translate(-50%, -50%);
+  content: 'Sample · nothing is sent'; position: absolute; z-index: 5; left: 50%; top: 0; transform: translate(-50%, -50%);
   padding: 6px 12px; border-radius: 999px; background: #f0b43c; color: #221704; white-space: nowrap;
   font: 700 12px/1 var(--sans); letter-spacing: .08em; text-transform: uppercase; pointer-events: none;
   box-shadow: 0 4px 12px -4px rgba(0,0,0,.5);
