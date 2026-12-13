@@ -1789,7 +1789,7 @@ window.runTutorial = async function runTutorial() {
   S = { i: 0, results: [], active: null, wild: null, locked: true, seen, tutorial: true };
   const bar = document.createElement('div');
   bar.className = 'tut-bar';
-  bar.innerHTML = '<span class="tut-tag">Tutorial</span><span>Nothing is sent</span><button type="button" class="tut-skip">Skip</button>';
+  bar.innerHTML = '<span>Nothing is sent</span><button type="button" class="tut-skip">Skip</button>';
   $('.topbar').appendChild(bar);
   coachEl = document.createElement('div');
   coachEl.className = 'coach';
