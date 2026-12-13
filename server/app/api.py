@@ -204,8 +204,12 @@ def create_app(sim=None, ticker: bool = True, signing_secret: str | None = None,
         with s.engine.lock:
             rows = s.db.all("SELECT id FROM cards WHERE state='open' ORDER BY opened_ts")
             cards = [ui_card(load_card(s.db, r['id'])) for r in rows]
+            # live: still reading a new account, or messages are waiting for the pipeline, so "caught up" would be early
+            working = s.engine.inbox is not None and (
+                s.db.one('SELECT 1 FROM messages WHERE handled=0 LIMIT 1') is not None
+                or any(s.db.get(f"backfill:{a['key']}") == 'running' for a in s.vault.list()))
         return {'now': iso(s.clock.now()), 'now_local': local(s.clock.now()).isoformat(timespec='minutes'),
-                'cards': cards}
+                'cards': cards, 'working': working}
 
     @api.get('/api/cards/{cid}')
     def card(cid: str):

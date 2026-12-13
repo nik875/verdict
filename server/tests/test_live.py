@@ -354,3 +354,18 @@ def test_disconnect_forgets_the_account_and_revokes(live, tmp_path, monkeypatch)
     b = LiveApp(str(tmp_path / 'v.db'), str(tmp_path), StubLLM(), config=a.config, slack_factory=FakeSlack,
                 background=False)
     assert list(b.conn.slack) == ['slack:T2'] and b.conn.google is None
+
+
+
+def test_deck_says_working_until_new_messages_are_framed(live):
+    a, c = live
+    assert c.get('/api/deck').json()['working'] is False          # nothing connected: an empty deck is final
+    a.vault.put('slack:T1', 'slack', 'EquiStamp', {'token': 'x'}, '2026-12-13T12:00:00.000Z')
+    a.db.put('backfill:slack:T1', 'running')
+    assert c.get('/api/deck').json()['working'] is True           # still reading the new workspace
+    a.db.put('backfill:slack:T1', 'done')
+    a.db.x("INSERT INTO messages (id, source, account, conv_id, sender, is_chris, ts, text, handled) "
+           "VALUES ('m1', 'slack', 'slack:T1', 'D1', 'Ann', 0, '2026-12-13T12:00:00.000Z', 'approve?', 0)")
+    assert c.get('/api/deck').json()['working'] is True           # a message waits for the pipeline
+    a.db.x('UPDATE messages SET handled=1')
+    assert c.get('/api/deck').json()['working'] is False

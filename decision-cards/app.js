@@ -19,6 +19,7 @@ const MIC_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stro
 let DECISIONS = [];   // open cards, in the shape the deck draws (server/app/ui.py)
 const DRAFTS = {};    // demo-only lookup of full drafts; from the server, an action's `what` is already the full text
 let CALENDAR = {};    // busy blocks per local day: { 'YYYY-MM-DD': [{ s, e, t }] }, minutes from midnight Central
+let WORKING = false;   // live: the server is still reading messages or framing cards, so an empty deck isn't final yet
 let NOW = { day: '', m: 0 };   // the server's clock (simulated in the demo), Central
 
 async function api(path, body) {
@@ -43,6 +44,7 @@ function errText(d) {
 }
 async function loadDeck() {
   const r = await api('/api/deck');
+  WORKING = !!r.working;
   const [day, t] = r.now_local.split('T');
   NOW = { day, m: +t.slice(0, 2) * 60 + +t.slice(3, 5) };
   return r.cards;
@@ -1221,7 +1223,7 @@ async function refreshDeck() {
   try { cards = await loadDeck(); } catch (_) { return; }
   const open = new Map(cards.map(d => [d.id, d]));
   if (app.classList.contains('finished')) {
-    if (cards.some(d => !S.seen.has(d.id) || d.error)) start();
+    if (cards.some(d => !S.seen.has(d.id) || d.error) || (!$('#loader').hidden && !WORKING)) start();
     return;
   }
   // not yet dealt: drop what's no longer open, refresh what changed
@@ -1606,6 +1608,15 @@ async function start() {
     S = { i: 0, results: [], active: null, wild: null, locked: true, t0: performance.now(), seen };
     renderCount();
     sizeFx();
+    $('#loader').hidden = true;
+    if (!DECISIONS.length && WORKING) {
+      // nothing yet, but it's still reading: keep the spinner; refreshDeck deals the first card or the end screen
+      $('#loaderText').textContent = 'Reading your messages…';
+      $('#loader').hidden = false;
+      countEl.classList.remove('done'); countNum.textContent = '';   // no "all done" check while it's still reading
+      app.classList.add('finished');
+      return;
+    }
     if (!DECISIONS.length) return finish();
     dealNext(!localStorage.getItem('taught'));
     localStorage.setItem('taught', '1');
