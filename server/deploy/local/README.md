@@ -35,7 +35,9 @@ Everything goes in `~/Library/Application Support/Verdict` (code, data, speech m
 
 Steps 1 and 2 are done by whoever holds the Cloudflare zone and makes the Slack app (the operator), on their own
 computer; their tokens never go to the Mac. The operator then sends the user **one file, `verdict.env`**, privately:
-five `KEY=value` lines, nothing else.
+the five required `KEY=value` lines, plus any optional settings the operator chose. The installer accepts only Verdict
+settings (`server/deploy/local/settings.sh` lists them) and refuses the file otherwise. Use it as sent: an optional line
+such as `SLACK_SEND=user` is the operator's decision, and removing it brings back the installer's default.
 
 ```
 TUNNEL_TOKEN=…
@@ -43,6 +45,8 @@ PUBLIC_URL=https://verdict-chris.example.com
 SLACK_CLIENT_ID=…
 SLACK_CLIENT_SECRET=…
 SLACK_SIGNING_SECRET=…
+SLACK_SEND=user          # optional: see "How sending works here"; leave it out for the default, bot
+GOOGLE=off               # optional (already the installer's default)
 ```
 
 Steps 3 to 5 are the user's, on their Mac.
@@ -80,7 +84,8 @@ Steps 3 to 5 are the user's, on their Mac.
    VERDICT_USER=chris server/deploy/local/install.sh
    ```
 
-   It installs the code of this copy, not a download. If `verdict.env` isn't there (or lacks one of the five), it
+   It installs the code of this copy, not a download. If `verdict.env` isn't there (or lacks one of the five required
+   settings), it
    stops at once, before changing anything, and says where the file must be: get the file, don't make up values.
    It prints the sign-in password once. After that the install keeps its own copy of the settings, so delete
    `verdict.env`: it holds secrets. (A file elsewhere works too: `server/deploy/local/install.sh /path/to/the/file`.
@@ -98,12 +103,22 @@ Steps 3 to 5 are the user's, on their Mac.
 5. `verdict status` shows `online http 200` once the tunnel is up (a request from outside first passes Access, so
    expect Cloudflare's sign-in page at the address in a browser).
 
+6. **The operator checks the Slack app's events** once the install is online. Until it is, the tunnel answers
+   `/slack/events` with a 530, so Slack's check of the request URL fails, and after enough failed deliveries (a long
+   gap between making the app and the install) Slack turns the app's events off. At api.slack.com/apps → the app →
+   Event Subscriptions: if it says the URL isn't verified or events are off, switch Enable Events on, then Retry and
+   Save Changes. Nothing on the Mac can check this, since reading an app's settings takes the operator's own Slack
+   app configuration token. Without events, nothing new becomes a card: Verdict reads only the history it backfilled
+   when Slack was connected.
+
 Then the user opens the address on their phone: the Cloudflare email code, then Verdict's sign-in, Connect Slack, Add
 to Home Screen, notifications.
 
 ## How sending works here (`SLACK_SEND`)
 
-The installer writes `SLACK_SEND=bot`. There are two modes, and the Slack app must be made for the one in use (step 2's
+The installer's default is `SLACK_SEND=bot`. A `SLACK_SEND` line in the handover `verdict.env` replaces it, so for a
+user-mode install the operator puts `SLACK_SEND=user` in the file and makes the Slack app with `slack-manifest ... user`.
+The file decides the mode, not the installer. There are two modes, and the Slack app must be made for the one in use (step 2's
 `slack-manifest ... bot` or `... user`). The setting alone decides who posts: in user mode a bot token kept from
 an earlier bot-mode connection is never used. If the connection's grant is the other mode's (a read-only user
 token in user mode, or no bot in bot mode), the Slack account in setup says so and Reconnect fixes it.
@@ -118,6 +133,11 @@ token in user mode, or no bot in bot mode), the Slack account in setup says so a
   (`chat:write`, `im:write`, ...), so every reply, DMs and private channels included, is posted as the user
   themselves, with no bot and no hand-off anywhere. Use this when replies in private conversations should go out from
   the app. The trade-off is that the token Verdict holds can post as the user.
+
+  A user-mode app has no bot, so there is no Verdict DM to type into (its Messages tab is read-only). That is on
+  purpose: a bot that never posts would be a second Verdict identity in the workspace, and what the user types is
+  their own message, which never becomes a card anyway. To try a user-mode install, have someone else (or a second
+  Slack account) DM the user or @-mention them in a channel, as the real triggers will.
 
 Google is off (`GOOGLE=off`): no Gmail or Calendar, so no scheduling (see `verdict check`).
 

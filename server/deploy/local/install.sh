@@ -32,6 +32,8 @@
 #                             ~0.5 GB, is downloaded into models/) or OpenAI. Unset: openai if OPENAI_API_KEY is set
 #   WHISPER_MODEL=small.en    which on-device model (default small.en: English only, fast, ~0.5 GB on disk, ~1.3 GB RAM
 #                             while in use; `small` or `large-v3-turbo` for other languages / more accuracy)
+#   SLACK_SEND=bot|user       who posts replies (default bot); the operator sets user for a user-mode Slack app
+#   GOOGLE=off                (the default) Slack only, no Gmail or Calendar
 #   SELF_ONLY, SLACK_TEAMS, OPENAI_API_KEY, CLAUDE_CODE_OAUTH_TOKEN, ...
 # Environment variables: VERDICT_USER=<name> makes that sign-in account (its password is printed once);
 # VERDICT_SRC=<dir> installs another folder's code; VERDICT_REF=<ref> downloads that release of the public repo
@@ -88,7 +90,8 @@ if [ -n "$missing" ]; then
   [ -n "$VALUES" ] && die "$VALUES doesn't set${missing}. Ask whoever sent it for a complete one. Nothing was changed."
   die "no settings file.
   Expected: ${CHECKOUT:-<your copy of the repo>}/verdict.env   (or give its path: install.sh /path/to/verdict.env)
-  It is five KEY=value lines ($VERDICT_GIVEN) and comes from whoever set up your Verdict address and Slack app.
+  It is KEY=value lines, five required ($VERDICT_GIVEN) and maybe some optional
+  settings, and comes from whoever set up your Verdict address and Slack app.
   Don't make the values up. Nothing was changed."
 fi
 LLM=${LLM:-$(setting LLM)}   # an update keeps the install's choices

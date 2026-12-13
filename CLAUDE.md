@@ -8,9 +8,12 @@ a server on :8787, don't commit, push or land anything.
 
 - Follow [server/deploy/local/README.md](server/deploy/local/README.md) exactly, from step 3. Don't improvise your
   own venv, launchd plists or tunnel: `server/deploy/local/install.sh` does all of that, as this user, without sudo.
-- Its one input is **`verdict.env` next to this file** (the repo's root): five `KEY=value` lines (`TUNNEL_TOKEN`,
-  `PUBLIC_URL`, `SLACK_CLIENT_ID`, `SLACK_CLIENT_SECRET`, `SLACK_SIGNING_SECRET`) that the operator sends, already
-  done with steps 1 and 2 (the Cloudflare tunnel and the Slack app). If the file isn't there, or the installer says
+- Its one input is **`verdict.env` next to this file** (the repo's root), which the operator sends, already done with
+  steps 1 and 2 (the Cloudflare tunnel and the Slack app): `KEY=value` lines, the five required ones (`TUNNEL_TOKEN`,
+  `PUBLIC_URL`, `SLACK_CLIENT_ID`, `SLACK_CLIENT_SECRET`, `SLACK_SIGNING_SECRET`) plus any optional settings the
+  operator chose (such as `SLACK_SEND=user` or `GOOGLE=off`). Use the file exactly as sent: don't remove, add or
+  "tidy" lines. The optional ones are the operator's decisions; dropping `SLACK_SEND` puts the install back in bot
+  mode. The installer refuses anything that isn't a Verdict setting, so you don't need to judge the lines yourself. If the file isn't there, or the installer says
   something is missing, **stop and tell the person** to get the file from whoever set up their Verdict. Never invent,
   guess or look elsewhere for the values, and never print them, put them on a command line or commit them (the file is
   gitignored). Once the install has run, tell the person to delete `verdict.env`; the install keeps its own copy.
