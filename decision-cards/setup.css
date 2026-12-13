@@ -9,6 +9,7 @@
 }
 .setup.in .setup-body { animation: setupIn .35s var(--ease-out); }
 .setup.out { opacity: 0; pointer-events: none; }
+.setup[hidden] { display: none; }   /* its display: flex would otherwise beat [hidden], and it would cover the tutorial */
 @keyframes setupIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 .app.in-setup .topbar, .app.in-setup .table { visibility: hidden; }
 
