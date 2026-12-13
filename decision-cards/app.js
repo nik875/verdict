@@ -573,7 +573,7 @@ async function play(c, dir, dx = 0, dy = 0, vx = 0) {
     ms, ease: 'throw',
   });
   c.slot.remove();
-  if (c.tut) { tutHint(null); await recap(chosen, 'Don’t worry — nothing is sent this time!'); return c.tut.done(); }
+  if (c.tut) { tutHint(null); await recap(chosen, 'Sample card: nothing was sent.'); return c.tut.done(); }
   if (c.kind === 'wild' && S.active) { const under = S.active.slot; under.classList.add('gone'); setTimeout(() => under.remove(), 450); }
   record('played', chosen);
   showUndo(res.decision_id, S.i);
@@ -1694,8 +1694,8 @@ const TUT_CARD = {
 const ARROW = d => `<svg class="coach-arrow ${d}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d === 'left' ? 'M19 12H5M11 6l-6 6 6 6' : 'M5 12h14M13 6l6 6-6 6'}"/></svg>`;
 const TUT_STEPS = 4;   // accept, back, decline, send
 let coachEl = null;
-// The coach floats over the card: a glass pill (progress dots, the instruction, a bouncing arrow) and a ghost finger
-// that acts the swipe out on a loop. Both hide while a finger is on the card.
+// The coach floats over the card: a glass pill (progress dots, the instruction, an arrow) and a blue touch point
+// that acts the swipe out twice per step. Both hide while a finger is on the card.
 function tutHint(text, dir, n = 0) {
   if (!coachEl) return;
   if (!text) { coachEl.classList.remove('on'); return; }
@@ -1707,42 +1707,38 @@ function tutHint(text, dir, n = 0) {
       <div class="coach-line">${dir === 'left' ? ARROW('left') : ''}<span>${text}</span>${dir === 'right' ? ARROW('right') : ''}</div></div>`;
   announce(text);
 }
-// what to do next, from the face that's up; every step after the first lands with a little sparkle
+// what to do next, from the face that's up
 function tutStep(c) {
   const first = c.tut.n == null;
   if (c.side === 'right') c.tut.seenRight = true;
   // swiping only turns the card to an option to review; sending is the second swipe the same way
-  const [n, text, dir] = c.side === 'right' ? [1, 'This is the <b>accept</b> option. Nothing is sent yet. Swipe left to go back.', 'left']
-    : c.side === 'left' ? [3, 'This is the <b>decline</b> option. Swipe left again to send it.', 'left']
-    : c.tut.seenRight ? [2, 'Now swipe <b>left</b> to see the decline option.', 'left']
-    : [0, 'Swipe <b>right</b> to see the accept option.', 'right'];
+  const [n, text, dir] = c.side === 'right' ? [1, 'The <b>accept</b> reply, ready to send. Swipe left to go back.', 'left']
+    : c.side === 'left' ? [3, 'The <b>decline</b> reply. Swipe left again to send it.', 'left']
+    : c.tut.seenRight ? [2, 'Swipe <b>left</b> for the decline option.', 'left']
+    : [0, 'Swipe <b>right</b> for the accept option.', 'right'];
   c.tut.n = n; c.tut.dir = dir;
-  if (!first) {
-    const r = c.wrap.getBoundingClientRect(), a = app.getBoundingClientRect();
-    burst(r.left - a.left + r.width / 2, r.top - a.top + r.height * 0.42, 22, 0.85);
-    buzz(10);
-  }
+  if (!first) buzz(10);
   tutHint(text, dir, n);
   tutPeek(c);
 }
 // once the hint is up and nothing is happening, the card leans the way to swipe
 async function tutPeek(c) {
   const n = c.tut.n;
-  await wait(1100);
+  await wait(2200);
   if (REDUCED || c.tut.n !== n || c.busy || c.dragging || S.locked || !c.slot.isConnected) return;
   const sgn = c.tut.dir === 'right' ? 1 : -1, base = sideRy(c.side, c);
   c.busy = true; c.teaching = true;
   const throwing = intent(c, c.tut.dir) === 'throw';
   const steps = throwing
-    ? [{ ry: base, wrap: [sgn * 28, -4, sgn * 3, 1], ms: 360, ease: 'inOut' }, { ry: base, wrap: [0, 0, 0, 1], ms: 520, ease: 'spring' }]
-    : [{ ry: base + sgn * 22, wrap: [sgn * 10, 0, 0, 1], ms: 380, ease: 'inOut' }, { ry: base, wrap: [0, 0, 0, 1], ms: 560, ease: 'spring' }];
+    ? [{ ry: base, wrap: [sgn * 16, 0, sgn * 1.5, 1], ms: 460, ease: 'inOut' }, { ry: base, wrap: [0, 0, 0, 1], ms: 520, ease: 'inOut' }]
+    : [{ ry: base + sgn * 12, wrap: [sgn * 6, 0, 0, 1], ms: 460, ease: 'inOut' }, { ry: base, wrap: [0, 0, 0, 1], ms: 520, ease: 'inOut' }];
   for (const st of steps) { if (!c.teaching) return; await animate(c, st); }
   if (c.teaching) { c.teaching = false; c.busy = false; }
 }
 function tutNudge() {
   const pill = coachEl?.querySelector('.coach-pill');
   pill?.classList.remove('nudge'); void pill?.offsetWidth; pill?.classList.add('nudge');
-  buzz([8, 40, 8]);
+  buzz(8);
 }
 // a full screen whose items fade in one at a time, then its button. A tap shows the rest at once.
 function tutFade(items, button, label, cls = '') {

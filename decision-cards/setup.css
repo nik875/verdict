@@ -104,94 +104,77 @@ a.conn:active { opacity: .8; }
   color: #b5ad9d; font: 500 13px/1 var(--sans); cursor: pointer;
 }
 .slot.tut .face * { pointer-events: none; }   /* the sample card only swipes: its buttons do nothing */
-.coach { position: absolute; inset: 0; z-index: 45; pointer-events: none; }
-/* the instruction: glass, springs in, then floats */
+.coach { position: absolute; inset: 0; z-index: 45; pointer-events: none; --tut-blue: #6ea8ff; --tut-blue-rgb: 110,168,255; }
+/* the instruction: a quiet glass pill that fades in and stays put */
 .coach-pill {
   position: absolute; left: 50%; bottom: max(112px, calc(env(safe-area-inset-bottom) + 96px));
   display: grid; justify-items: center; gap: 9px; width: max-content; max-width: min(330px, calc(100% - 56px));
-  padding: 13px 20px 15px; border-radius: 22px;
-  background: linear-gradient(180deg, rgba(36,39,48,.82), rgba(18,20,25,.86));
-  -webkit-backdrop-filter: blur(16px) saturate(1.5); backdrop-filter: blur(16px) saturate(1.5);
-  border: 1px solid rgba(239,213,143,.38);
-  box-shadow: 0 22px 50px rgba(0,0,0,.5), 0 0 0 4px rgba(239,213,143,.06), 0 0 38px rgba(239,213,143,.16);
-  color: var(--ivory); font: 600 17px/1.3 var(--sans); text-align: center;
-  transform: translateX(-50%); opacity: 0;
+  padding: 12px 18px 14px; border-radius: 18px;
+  background: rgba(22,24,30,.84);
+  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+  border: 1px solid rgba(255,255,255,.09);
+  box-shadow: 0 16px 40px rgba(0,0,0,.45);
+  color: var(--ivory); font: 500 15px/1.35 var(--sans); text-align: center;
+  transform: translateX(-50%) translateY(6px); opacity: 0; transition: opacity .35s ease, transform .35s var(--ease-out);
 }
-.coach.on .coach-pill { animation: pillIn .6s var(--ease-back) forwards, pillFloat 2.8s ease-in-out .6s infinite; }
-.coach-pill.nudge { animation: pillShake .5s !important; opacity: 1; }
-.coach-pill b { color: var(--gold-hi); font-weight: 700; }
-.coach-line { display: flex; align-items: center; gap: 10px; }
-.coach-dots { display: flex; gap: 6px; }
-.coach-dots i { width: 6px; height: 6px; border-radius: 3px; background: rgba(251,247,238,.22); transition: width .4s var(--ease-back), background .3s; }
-.coach-dots i.done { background: var(--gold); }
-.coach-dots i.now { width: 18px; background: var(--gold-hi); }
-@keyframes pillIn {
-  from { opacity: 0; transform: translateX(-50%) translateY(22px) scale(.7); filter: blur(6px); }
-  to { opacity: 1; transform: translateX(-50%) scale(1); filter: blur(0); }
+.coach.on .coach-pill { opacity: 1; transform: translateX(-50%); }
+.coach-pill.nudge { animation: pillNudge .4s ease; }
+.coach-pill b { color: var(--tut-blue); font-weight: 600; }
+.coach-line { display: flex; align-items: center; gap: 8px; }
+.coach-dots { display: flex; gap: 5px; }
+.coach-dots i { width: 5px; height: 5px; border-radius: 3px; background: rgba(251,247,238,.2); transition: width .3s var(--ease-out), background .3s; }
+.coach-dots i.done { background: rgba(var(--tut-blue-rgb), .55); }
+.coach-dots i.now { width: 14px; background: var(--tut-blue); }
+@keyframes pillNudge {
+  0%, 100% { transform: translateX(-50%); } 30% { transform: translateX(calc(-50% - 4px)); } 65% { transform: translateX(calc(-50% + 3px)); }
 }
-@keyframes pillFloat { 0%, 100% { opacity: 1; transform: translateX(-50%) translateY(0); } 50% { opacity: 1; transform: translateX(-50%) translateY(-7px); } }
-@keyframes pillShake {
-  0%, 100% { transform: translateX(-50%); } 20%, 60% { transform: translateX(calc(-50% - 9px)) rotate(-2deg); }
-  40%, 80% { transform: translateX(calc(-50% + 9px)) rotate(2deg); }
-}
-.coach-arrow { width: 22px; height: 22px; flex: none; color: var(--gold-hi); }
-.coach-arrow.left { animation: arrowL 1s ease-in-out infinite; }
-.coach-arrow.right { animation: arrowR 1s ease-in-out infinite; }
-@keyframes arrowL { 50% { transform: translateX(-7px); } }
-@keyframes arrowR { 50% { transform: translateX(7px); } }
+.coach-arrow { width: 18px; height: 18px; flex: none; color: var(--tut-blue); opacity: .9; }
 
-/* the ghost finger: lands on the card, presses, drags the way to swipe with a glowing trail, lifts; on a loop */
+/* the touch point: a small blue dot rests on the card, drags the way to swipe and fades; plays twice, then leaves him to it */
 .ghost { position: absolute; left: 50%; top: 44%; width: 0; height: 0; opacity: 0; }
-.coach.on .ghost { opacity: 1; transition: opacity .3s .5s; }
+.coach.on .ghost { opacity: 1; transition: opacity .4s .8s; }
 .coach.touching .ghost { opacity: 0; transition: opacity .15s; }
 .ghost-dot {
-  position: absolute; left: -30px; top: -30px; width: 60px; height: 60px; border-radius: 50%;
-  background: radial-gradient(circle at 40% 35%, #fff 0%, #fbeec4 38%, #e9c463 72%, #c9a04a 100%);
-  box-shadow: 0 0 0 3px rgba(255,255,255,.9), 0 0 0 4px rgba(134,98,26,.35), 0 10px 26px rgba(60,40,0,.35), 0 0 36px rgba(233,196,99,.75);
-  animation: ghostR 2.4s cubic-bezier(.45,0,.25,1) .5s infinite both;
-}
-.ghost-dot::after {   /* the ripple when it presses */
-  content: ''; position: absolute; inset: -2px; border-radius: 50%; border: 2px solid rgba(201,160,74,.85);
-  opacity: 0; animation: ghostRipple 2.4s ease-out .5s infinite;
+  position: absolute; left: -17px; top: -17px; width: 34px; height: 34px; border-radius: 50%;
+  background: rgba(var(--tut-blue-rgb), .38); border: 1.5px solid rgba(var(--tut-blue-rgb), .9);
+  box-shadow: 0 4px 14px rgba(0,0,0,.3);
+  animation: ghostR 3.4s cubic-bezier(.4,0,.2,1) .8s 2 both;
 }
 .ghost-trail {
-  position: absolute; top: -9px; left: 0; width: 130px; height: 18px; border-radius: 9px;
-  background: linear-gradient(90deg, rgba(201,160,74,0), rgba(201,160,74,.7));
-  transform-origin: left center; filter: blur(2px);
-  animation: trailR 2.4s cubic-bezier(.45,0,.25,1) .5s infinite both;
+  position: absolute; top: -2px; left: 0; width: 110px; height: 4px; border-radius: 2px;
+  background: linear-gradient(90deg, rgba(var(--tut-blue-rgb),0), rgba(var(--tut-blue-rgb),.45));
+  transform-origin: left center;
+  animation: trailR 3.4s cubic-bezier(.4,0,.2,1) .8s 2 both;
 }
 .coach.go-left .ghost-dot { animation-name: ghostL; }
 .coach.go-left .ghost-trail { left: auto; right: 0; transform-origin: right center;
-  background: linear-gradient(270deg, rgba(201,160,74,0), rgba(201,160,74,.7)); animation-name: trailL; }
+  background: linear-gradient(270deg, rgba(var(--tut-blue-rgb),0), rgba(var(--tut-blue-rgb),.45)); animation-name: trailL; }
 @keyframes ghostR {
-  0% { opacity: 0; transform: translate(-40px, 14px) scale(1.25); }
-  14% { opacity: 1; transform: translate(-40px, 0) scale(1); }
-  24% { transform: translate(-40px, 0) scale(.82); }
-  62% { opacity: 1; transform: translate(95px, -10px) scale(.82) rotate(8deg); }
-  74%, 100% { opacity: 0; transform: translate(115px, -14px) scale(1.1) rotate(10deg); }
+  0% { opacity: 0; transform: translate(-40px, 0); }
+  10%, 18% { opacity: 1; transform: translate(-40px, 0); }
+  48% { opacity: 1; transform: translate(70px, 0); }
+  58%, 100% { opacity: 0; transform: translate(80px, 0); }
 }
 @keyframes ghostL {
-  0% { opacity: 0; transform: translate(40px, 14px) scale(1.25); }
-  14% { opacity: 1; transform: translate(40px, 0) scale(1); }
-  24% { transform: translate(40px, 0) scale(.82); }
-  62% { opacity: 1; transform: translate(-95px, -10px) scale(.82) rotate(-8deg); }
-  74%, 100% { opacity: 0; transform: translate(-115px, -14px) scale(1.1) rotate(-10deg); }
+  0% { opacity: 0; transform: translate(40px, 0); }
+  10%, 18% { opacity: 1; transform: translate(40px, 0); }
+  48% { opacity: 1; transform: translate(-70px, 0); }
+  58%, 100% { opacity: 0; transform: translate(-80px, 0); }
 }
-@keyframes ghostRipple { 0%, 20% { opacity: 0; transform: scale(1); } 24% { opacity: .9; transform: scale(1); } 46%, 100% { opacity: 0; transform: scale(2.1); } }
 @keyframes trailR {
-  0%, 24% { opacity: 0; transform: translate(-40px, 0) scaleX(0); }
-  62% { opacity: 1; transform: translate(-40px, -5px) rotate(-4deg) scaleX(1); }
-  74%, 100% { opacity: 0; transform: translate(-40px, -7px) rotate(-5deg) scaleX(1.1); }
+  0%, 18% { opacity: 0; transform: translate(-40px, 0) scaleX(0); }
+  48% { opacity: 1; transform: translate(-40px, 0) scaleX(1); }
+  58%, 100% { opacity: 0; transform: translate(-40px, 0) scaleX(1); }
 }
 @keyframes trailL {
-  0%, 24% { opacity: 0; transform: translate(40px, 0) scaleX(0); }
-  62% { opacity: 1; transform: translate(40px, -5px) rotate(4deg) scaleX(1); }
-  74%, 100% { opacity: 0; transform: translate(40px, -7px) rotate(5deg) scaleX(1.1); }
+  0%, 18% { opacity: 0; transform: translate(40px, 0) scaleX(0); }
+  48% { opacity: 1; transform: translate(40px, 0) scaleX(1); }
+  58%, 100% { opacity: 0; transform: translate(40px, 0) scaleX(1); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .coach-arrow, .ghost-dot, .ghost-dot::after, .ghost-trail { animation: none !important; }
+  .ghost-dot, .ghost-trail, .coach-pill.nudge { animation: none !important; }
   .ghost { display: none; }
-  .coach.on .coach-pill { animation: none; opacity: 1; }
+  .coach-pill { transition: none; }
 }
 .acct-tut { background: none; border: 1px solid #2c3038; color: var(--ivory); }
 
