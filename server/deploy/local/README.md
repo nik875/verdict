@@ -36,7 +36,9 @@ Everything goes in `~/Library/Application Support/Verdict` (code, data, settings
 
    Without an API token that can manage tunnels and Access, a tunnel can be made with `cloudflared tunnel login`
    (browser), `cloudflared tunnel create <name>`, `cloudflared tunnel route dns <name> <hostname>` and
-   `cloudflared tunnel token <name>`; install with that token and `TUNNEL=local`. It has **no Access policy**:
+   `cloudflared tunnel token <name>`; install with that token and `TUNNEL=local`. (Or write a cloudflared config to
+   `cloudflared.yml` in the install folder: tunnel id, `credentials-file`, ingress to `http://127.0.0.1:8765`; when
+   it exists the tunnel service runs it, and `verdict restart` picks it up.) It has **no Access policy**:
    only Verdict's own sign-in protects the site, so use it for testing, not for someone else's data.
 
 2. **The Slack app** (in the browser, about 5 minutes). This deployment needs its own app, because Slack sends events
