@@ -18,6 +18,11 @@ VH="$(cd "$(dirname "$0")/.." && pwd)"
 ENV="$VH/verdict.env"
 OS=$(uname -s)
 get() { (set -a; . "$ENV" 2>/dev/null; eval "printf '%s' \"\${$1-}\""); }
+. "$VH/app/server/deploy/local/settings.sh"
+missing() {   # loud, at the top of status and check, when Verdict can't run for want of settings
+  local m; m=$(missing_settings "$ENV" all)
+  [ -z "$m" ] || printf '\033[1;31mMISSING   %s\033[0m\n          Verdict can'"'"'t run without them. %s\n\n' "$m" "$(what_to_do)"
+}
 q() { printf "'%s'" "${1//\'/\'\\\'\'}"; }   # a value quoted for verdict.env (macOS paths have spaces)
 PORT=$(get PORT); PORT=${PORT:-8765}
 
@@ -45,11 +50,15 @@ url() {
   fi
 }
 
-check() { (set -a; . "$ENV"; set +a; cd "$VH/app/server" && "$VH/venv/bin/python" -m app.live.check "$@"); }
+check() {
+  [ "${1:-}" = --json ] || [ "${2:-}" = --json ] || missing
+  (set -a; . "$ENV" 2>/dev/null; set +a; cd "$VH/app/server" && "$VH/venv/bin/python" -m app.live.check "$@")
+}
 
 cmd=${1:-status}; shift || true
 case $cmd in
   status)
+    missing
     echo "release   $(cat "$VH/app/VERSION" 2>/dev/null || echo '?')"
     code() { local c; c=$(curl -s -o /dev/null --max-time 10 -w '%{http_code}' "$1" || true); [ "$c" = 000 ] && echo "$2" || echo "http $c"; }
     echo "server    $(svc state server)  $(code "http://127.0.0.1:$PORT/login" 'not answering')"

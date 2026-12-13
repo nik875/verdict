@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # The Verdict server, as the service runs it: the settings from verdict.env, bound to this computer only (the tunnel
-# is the way in from outside).
+# is the way in from outside). Without its settings it doesn't start half-working: it says so once, loudly, and waits.
 VH="$(cd "$(dirname "$0")/.." && pwd)"
+. "$VH/app/server/deploy/local/settings.sh"
+wait_for_settings "$VH" server
 set -a; . "$VH/verdict.env"; set +a
 cd "$VH/app/server" || exit 1
 exec "$VH/venv/bin/uvicorn" app.api:app --host 127.0.0.1 --port "${PORT:-8765}" --proxy-headers

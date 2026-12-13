@@ -6,12 +6,14 @@ Installing Verdict for the person at this computer is not development work. Ever
 `main`, worktrees, the :8787 server, checks) is for the developers: don't follow it, don't run `scripts/`, don't start
 a server on :8787, don't commit, push or land anything.
 
-- Follow [server/deploy/local/README.md](server/deploy/local/README.md) exactly. Don't improvise your own venv,
-  launchd plists or tunnel: `install.sh` does all of that, as this user, without sudo.
-- Steps 1 and 2 (the Cloudflare tunnel and the Slack app) are already done by the operator. Start at step 3. The
-  operator sends four values (`TUNNEL_TOKEN`, `SLACK_CLIENT_ID`, `SLACK_CLIENT_SECRET`, `SLACK_SIGNING_SECRET`) plus
-  the address for `PUBLIC_URL`, usually in a file: load it with `verdict set - < that-file`, then delete the file.
-  Never print the values, paste them into a command line, or commit them.
+- Follow [server/deploy/local/README.md](server/deploy/local/README.md) exactly, from step 3. Don't improvise your
+  own venv, launchd plists or tunnel: `server/deploy/local/install.sh` does all of that, as this user, without sudo.
+- Its one input is **`verdict.env` next to this file** (the repo's root): five `KEY=value` lines (`TUNNEL_TOKEN`,
+  `PUBLIC_URL`, `SLACK_CLIENT_ID`, `SLACK_CLIENT_SECRET`, `SLACK_SIGNING_SECRET`) that the operator sends, already
+  done with steps 1 and 2 (the Cloudflare tunnel and the Slack app). If the file isn't there, or the installer says
+  something is missing, **stop and tell the person** to get the file from whoever set up their Verdict. Never invent,
+  guess or look elsewhere for the values, and never print them, put them on a command line or commit them (the file is
+  gitignored). Once the install has run, tell the person to delete `verdict.env`; the install keeps its own copy.
 - The cards are written with this user's own Claude Code sign-in: it must be signed in (`claude`, then `/login`), and
   `verdict check --claude` must pass.
 - Done means: `verdict check --claude` reports nothing failing, and the person has opened the address on their phone,

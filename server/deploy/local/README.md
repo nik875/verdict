@@ -34,8 +34,18 @@ Everything goes in `~/Library/Application Support/Verdict` (code, data, speech m
 ## Setup
 
 Steps 1 and 2 are done by whoever holds the Cloudflare zone and makes the Slack app (the operator), on their own
-computer; their tokens never go to the Mac. The operator then sends the user four values privately: the tunnel token
-and the Slack app's Client ID, Client Secret and Signing Secret. Step 3 is the user's, on their Mac.
+computer; their tokens never go to the Mac. The operator then sends the user **one file, `verdict.env`**, privately:
+five `KEY=value` lines, nothing else.
+
+```
+TUNNEL_TOKEN=…
+PUBLIC_URL=https://verdict-chris.example.com
+SLACK_CLIENT_ID=…
+SLACK_CLIENT_SECRET=…
+SLACK_SIGNING_SECRET=…
+```
+
+Steps 3 to 5 are the user's, on their Mac.
 
 1. **The tunnel** (on any machine, with a Cloudflare API token for the zone; scopes listed in `tunnel.sh`):
 
@@ -44,13 +54,6 @@ and the Slack app's Client ID, Client Secret and Signing Secret. Step 3 is the u
    ```
 
    It prints the tunnel token. `/slack/events` bypasses Access (Slack proves itself with the signing secret).
-
-   Without an API token that can manage tunnels and Access, a tunnel can be made with `cloudflared tunnel login`
-   (browser), `cloudflared tunnel create <name>`, `cloudflared tunnel route dns <name> <hostname>` and
-   `cloudflared tunnel token <name>`; install with that token and `TUNNEL=local`. (Or write a cloudflared config to
-   `cloudflared.yml` in the install folder: tunnel id, `credentials-file`, ingress to `http://127.0.0.1:8765`; when
-   it exists the tunnel service runs it, and `verdict restart` picks it up.) It has **no Access policy**:
-   only Verdict's own sign-in protects the site, so use it for testing, not for someone else's data.
 
 2. **The Slack app.** Slack sends an app's events to one URL, so each address needs one app, and only one. **If the
    address already has an app** (its Event Subscriptions request URL is `https://<this address>/slack/events`, for
@@ -68,28 +71,29 @@ and the Slack app's Client ID, Client Secret and Signing Secret. Step 3 is the u
    post (`chat:write`, `chat:write.public`). Copy the Client ID, Client Secret and Signing Secret. A workspace that
    requires admin approval for apps needs that approval before the user can connect it.
 
-3. **The install** (on the Mac, in Terminal, as the user, logged in at its screen):
+3. **The install** (on the Mac, in Terminal, as the user, logged in at its screen). Get the repo, put the
+   `verdict.env` you were sent next to its `CLAUDE.md`, and run the installer:
 
    ```
-   curl -fsSL https://raw.githubusercontent.com/nik875/verdict/main/server/deploy/local/install.sh | VERDICT_USER=chris bash
+   git clone https://github.com/nik875/verdict && cd verdict
+   mv ~/Downloads/verdict.env .
+   VERDICT_USER=chris server/deploy/local/install.sh
    ```
 
-   It prints the sign-in password once. Then the four values and the address. If the operator sent them as a file of
-   `KEY=value` lines, `verdict set - < that-file`, then delete the file. Or paste them (finish with Ctrl-D), rather
-   than typing them into the command, so they don't end up in the shell's history:
-
-   ```
-   ~/Library/Application\ Support/Verdict/bin/verdict set -
-   TUNNEL_TOKEN=…
-   PUBLIC_URL=https://verdict-chris.example.com
-   SLACK_CLIENT_ID=…
-   SLACK_CLIENT_SECRET=…
-   SLACK_SIGNING_SECRET=…
-   ```
+   It installs the code of this copy, not a download. If `verdict.env` isn't there (or lacks one of the five), it
+   stops at once, before changing anything, and says where the file must be: get the file, don't make up values.
+   It prints the sign-in password once. After that the install keeps its own copy of the settings, so delete
+   `verdict.env`: it holds secrets. (A file elsewhere works too: `server/deploy/local/install.sh /path/to/the/file`.
+   `verdict set KEY=value`, or `verdict set -` reading lines from stdin, changes one setting later.)
 
 4. If Claude Code isn't signed in yet, run `claude` once and sign in. `verdict check --claude` makes one real call to
    Claude; if the login items can't use that sign-in, run `claude setup-token` and `verdict set
    CLAUDE_CODE_OAUTH_TOKEN=…`.
+
+   If a setting goes missing later (the install's own `verdict.env` deleted or emptied), Verdict doesn't run
+   half-working: `verdict status` and `verdict check` show **MISSING** in red, and at the next start (a reboot, or
+   login) the server and tunnel each write one `VERDICT CANNOT START … MISSING …` line to their log, show a Mac
+   notification, and wait. Run the installer again with the file, and they start by themselves.
 
 5. `verdict status` shows `online http 200` once the tunnel is up (a request from outside first passes Access, so
    expect Cloudflare's sign-in page at the address in a browser).
@@ -126,11 +130,13 @@ with `launchctl list | grep verdict` and `lsof -nP -iTCP -sTCP:LISTEN | grep -i 
 
 ## Updates
 
-Nothing updates on its own: no timer, no pulling. `verdict update` installs the latest `main` (or `verdict update <tag>`), keeping the data
-and settings; `verdict rollback` puts the previous release back.
+Nothing updates on its own: no timer, no pulling. To update, `git pull` in the copy of the repo and run
+`server/deploy/local/install.sh` again (no settings file needed: the install keeps its settings and data).
+`verdict update` instead downloads the latest `main` (or `verdict update <tag>`) without a copy of the repo;
+`verdict rollback` puts the previous release back.
 
 ## Testing without Cloudflare or Claude
 
-`TUNNEL=quick LLM=stub` gives a throwaway `https://<random>.trycloudflare.com` address (it changes when the tunnel
+`TUNNEL=quick` and `LLM=stub` in `verdict.env` (in place of `TUNNEL_TOKEN` and `PUBLIC_URL`) give a throwaway `https://<random>.trycloudflare.com` address (it changes when the tunnel
 restarts; `verdict url` shows the current one, then `verdict set PUBLIC_URL=…`) and placeholder cards. This is how the
 installer is tested in a Linux VM.

@@ -1,24 +1,16 @@
 #!/usr/bin/env bash
 # The Cloudflare tunnel, as the service runs it. TUNNEL_TOKEN: the named tunnel (its address and Access policy are set
 # up on Cloudflare by tunnel.sh). HTTP/2 over TCP by default: QUIC (UDP) is blocked on many networks
-# (TUNNEL_PROTOCOL=quic or auto to try it). TUNNEL=local with a TUNNEL_TOKEN: a tunnel made with
-# `cloudflared tunnel create` (no Access, no ingress on Cloudflare). Or, for the same kind of tunnel, a cloudflared
-# config at $VH/cloudflared.yml, which wins over everything else when it exists. TUNNEL=quick: a throwaway trycloudflare.com address, for testing. Neither: nothing.
+# (TUNNEL_PROTOCOL=quic or auto to try it). TUNNEL=quick: a throwaway trycloudflare.com address, for testing.
+# Without a TUNNEL_TOKEN it says so once, loudly, and waits.
 VH="$(cd "$(dirname "$0")/.." && pwd)"
+. "$VH/app/server/deploy/local/settings.sh"
+wait_for_settings "$VH" tunnel
 set -a; . "$VH/verdict.env"; set +a
 CF="$VH/bin/cloudflared"
-if [ -f "$VH/cloudflared.yml" ]; then
-  # a locally-managed tunnel with its own config (tunnel id, credentials-file, ingress), written by whoever set it up
-  unset TUNNEL_TOKEN
-  exec "$CF" tunnel --no-autoupdate --protocol "${TUNNEL_PROTOCOL:-http2}" --config "$VH/cloudflared.yml" run
-elif [ -n "${TUNNEL_TOKEN:-}" ] && [ "${TUNNEL:-}" = local ]; then
-  # a locally-managed tunnel (made with `cloudflared tunnel create`, no ingress on Cloudflare): send it all here
-  exec "$CF" tunnel --no-autoupdate --protocol "${TUNNEL_PROTOCOL:-http2}" run --url "http://127.0.0.1:${PORT:-8765}"
-elif [ -n "${TUNNEL_TOKEN:-}" ]; then
+if [ -n "${TUNNEL_TOKEN:-}" ]; then
   exec "$CF" tunnel --no-autoupdate --protocol "${TUNNEL_PROTOCOL:-http2}" run     # reads TUNNEL_TOKEN from the environment, so it isn't in `ps`
-elif [ "${TUNNEL:-}" = quick ]; then
+else   # TUNNEL=quick
   unset TUNNEL_TOKEN
   exec "$CF" tunnel --no-autoupdate --protocol "${TUNNEL_PROTOCOL:-http2}" --url "http://127.0.0.1:${PORT:-8765}"
 fi
-echo "no tunnel set up (TUNNEL_TOKEN is empty): the site is only on this computer"
-while :; do sleep 86400; done

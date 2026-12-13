@@ -1,39 +1,52 @@
 #!/usr/bin/env bash
 # Install (or update) Verdict on this computer, so the messages, cards and Slack tokens stay on it. Made for a Mac
-# (launchd); it also runs on Linux (systemd user services), which is how it is tested in a VM.
+# (launchd); it also runs on Linux (systemd user services), which is how it is tested in a VM. Run it from a copy of
+# the repo, as the computer's user (no sudo), with the settings file you were sent saved as verdict.env next to
+# CLAUDE.md:
 #
-#   curl -fsSL https://raw.githubusercontent.com/nik875/verdict/main/server/deploy/local/install.sh | bash
+#   git clone https://github.com/nik875/verdict && cd verdict
+#   server/deploy/local/install.sh                     # reads ./verdict.env
+#   server/deploy/local/install.sh ~/Downloads/x.env   # or the settings file at another path
 #
-# Run it again to update, or to change a setting. Everything is in one folder ($VERDICT_HOME):
-#   app/            the code (a release of the public repo; replaced on update, the previous one kept as app.prev)
+# It installs the code of that copy (its committed files), not a download. Without the settings file, and nothing
+# installed yet, it stops before changing anything and says where the file must be. Run it again to update (after
+# `git pull`) or to change a setting; the settings file is needed only the first time, or to change its values.
+#
+# Everything is in one folder ($VERDICT_HOME):
+#   app/            the code (replaced on update, the previous one kept as app.prev)
 #   venv/ bin/      Python, cloudflared and the `verdict` command
 #   models/         the on-device speech model (TRANSCRIBE=local)
 #   data/           the accounts' databases, the token key, push keys      (never leaves this computer)
-#   verdict.env     the settings and secrets (0600)
+#   verdict.env     the installed settings and secrets (0600): the file's values plus what the installer generates
 #   users.htpasswd  the sign-in accounts
 #   logs/
 # Nothing outside it is touched except the service definitions (~/Library/LaunchAgents/com.verdict.*.plist, or
 # ~/.config/systemd/user/verdict-*.service) and Claude Code's own install, if it isn't there yet.
 #
-# Settings, all optional, as environment variables:
-#   VERDICT_REF=main          the release to install (a branch, tag or commit of github.com/nik875/verdict)
-#   VERDICT_SRC=<dir>         install from this folder (a checkout) instead of downloading
-#   VERDICT_USER=<name>       make this sign-in account (its password is printed once)
-#   TUNNEL_TOKEN=<token>      the Cloudflare tunnel's token (server/deploy/local/tunnel.sh prints it), and
-#   PUBLIC_URL=https://<host> the address it serves; together they put the site on the internet
-#   TUNNEL=quick              instead: a throwaway https://<random>.trycloudflare.com address (testing only: it changes
-#                             on every restart, so Slack and the installed app can't keep it)
+# The settings file: KEY=value lines, TUNNEL_TOKEN, PUBLIC_URL, SLACK_CLIENT_ID, SLACK_CLIENT_SECRET and
+# SLACK_SIGNING_SECRET, from whoever set up the Cloudflare address and Slack app. It may also set:
+#   TUNNEL=quick              instead of TUNNEL_TOKEN and PUBLIC_URL: a throwaway https://<random>.trycloudflare.com
+#                             address (testing only: it changes on every restart)
 #   LLM=stub                  placeholder cards instead of Claude (no Claude sign-in needed)
-#   TRANSCRIBE=local|openai   the mic's speech to text: on this computer (faster-whisper; the default, and the model, ~0.5 GB,
-#                             is downloaded here, into models/) or OpenAI. Unset: openai if OPENAI_API_KEY is set, else local
+#   TRANSCRIBE=local|openai   the mic's speech to text: on this computer (faster-whisper; the default, and the model,
+#                             ~0.5 GB, is downloaded into models/) or OpenAI. Unset: openai if OPENAI_API_KEY is set
 #   WHISPER_MODEL=small.en    which on-device model (default small.en: English only, fast, ~0.5 GB on disk, ~1.3 GB RAM
 #                             while in use; `small` or `large-v3-turbo` for other languages / more accuracy)
-#   Any other KEY=value from verdict.env (SLACK_CLIENT_ID, SLACK_CLIENT_SECRET, SLACK_SIGNING_SECRET, SLACK_TEAMS, ...)
-#   can be set afterwards with `verdict set KEY=value`.
+#   SELF_ONLY, SLACK_TEAMS, OPENAI_API_KEY, CLAUDE_CODE_OAUTH_TOKEN, ...
+# Environment variables: VERDICT_USER=<name> makes that sign-in account (its password is printed once);
+# VERDICT_SRC=<dir> installs another folder's code; VERDICT_REF=<ref> downloads that release of the public repo
+# instead (what `verdict update` does). A value in the settings file wins over the same environment variable.
 set -euo pipefail
 
 REPO=nik875/verdict
+HERE=$(cd "$(dirname "${BASH_SOURCE[0]:-.}")" 2>/dev/null && pwd || true)
+[ -f "$HERE/settings.sh" ] || { echo "Run install.sh from a copy of the repo (git clone https://github.com/$REPO)," \
+  "not through a pipe: see server/deploy/local/README.md" >&2; exit 1; }
+. "$HERE/settings.sh"
+CHECKOUT=$(cd "$HERE/../../.." && pwd)
+[ -e "$CHECKOUT/.git" ] || CHECKOUT=   # run from an install's own copy (verdict update), not from a checkout
 REF=${VERDICT_REF:-main}
+[ -n "${VERDICT_SRC:-}${VERDICT_REF:-}" ] || [ -z "$CHECKOUT" ] || VERDICT_SRC=$CHECKOUT   # the code you have
 OS=$(uname -s)
 case "$OS" in
   Darwin) VH_DEFAULT="$HOME/Library/Application Support/Verdict" ;;
@@ -45,6 +58,39 @@ PORT=${PORT:-8765}
 ENV="$VH/verdict.env"
 setting() { [ -f "$ENV" ] && (set -a; . "$ENV" 2>/dev/null; eval "printf '%s' \"\${$1-}\"") || true; }
 q() { printf "'%s'" "${1//\'/\'\\\'\'}"; }   # a value quoted for verdict.env (sourced by sh: macOS paths have spaces)
+die() { printf '\n\033[1;31mVERDICT ISN'"'"'T INSTALLED: %s\033[0m\n\n' "$*" >&2; exit 1; }
+
+# ---- 0. the settings file, before anything is changed ------------------------------------------------------------------
+VALUES=${1:-}
+if [ -n "$VALUES" ]; then
+  [ -f "$VALUES" ] || die "no settings file at $VALUES. Nothing was changed."
+elif [ -n "$CHECKOUT" ] && [ -f "$CHECKOUT/verdict.env" ]; then
+  VALUES="$CHECKOUT/verdict.env"
+fi
+if [ -n "$VALUES" ]; then   # read it, don't run it: only KEY=value lines, only known settings
+  n=0
+  while IFS= read -r line || [ -n "$line" ]; do
+    line=${line%$'\r'}; n=$((n + 1))
+    [[ -z "${line//[[:space:]]/}" || "$line" == \#* ]] && continue
+    [[ "$line" =~ ^(export[[:space:]]+)?([A-Z_][A-Z0-9_]*)=(.*)$ ]] || die "line $n of $VALUES isn't KEY=value. Nothing was changed."
+    k=${BASH_REMATCH[2]}; v=${BASH_REMATCH[3]}
+    if [[ "$v" =~ ^\'(.*)\'$ || "$v" =~ ^\"(.*)\"$ ]]; then v=${BASH_REMATCH[1]}; fi
+    [[ " $VERDICT_GIVEN $VERDICT_OPTIONAL " == *" $k "* ]] || die "$VALUES sets $k, which isn't a Verdict setting. Nothing was changed."
+    printf -v "$k" '%s' "$v"; export "${k?}"
+  done < "$VALUES"
+fi
+missing=
+for k in $VERDICT_GIVEN; do   # each must come from the file, or be installed already (an update)
+  if [ "${TUNNEL:-$(setting TUNNEL)}" = quick ]; then case $k in TUNNEL_TOKEN|PUBLIC_URL) continue ;; esac; fi
+  [ -n "${!k:-}" ] || [ -n "$(setting "$k")" ] || missing+=" $k"
+done
+if [ -n "$missing" ]; then
+  [ -n "$VALUES" ] && die "$VALUES doesn't set${missing}. Ask whoever sent it for a complete one. Nothing was changed."
+  die "no settings file.
+  Expected: ${CHECKOUT:-<your copy of the repo>}/verdict.env   (or give its path: install.sh /path/to/verdict.env)
+  It is five KEY=value lines ($VERDICT_GIVEN) and comes from whoever set up your Verdict address and Slack app.
+  Don't make the values up. Nothing was changed."
+fi
 LLM=${LLM:-$(setting LLM)}   # an update keeps the install's choices
 TRANSCRIBE=${TRANSCRIBE:-$(setting TRANSCRIBE)}
 WHISPER_MODEL=${WHISPER_MODEL:-$(setting WHISPER_MODEL)}
@@ -170,8 +216,7 @@ setkey() {   # setkey KEY VALUE: replace or append one line of verdict.env
   printf '%s=%s\n' "$k" "$(q "$v")" >> "$tmp"
   chmod 600 "$tmp"; mv "$tmp" "$ENV"
 }
-for k in PUBLIC_URL TUNNEL_TOKEN TUNNEL LLM SLACK_CLIENT_ID SLACK_CLIENT_SECRET SLACK_SIGNING_SECRET SLACK_TEAMS \
-         SLACK_SEND GOOGLE SELF_ONLY OPENAI_API_KEY WHISPER_MODEL; do
+for k in $VERDICT_GIVEN $VERDICT_OPTIONAL; do
   [ -n "${!k+x}" ] && [ -n "${!k}" ] && setkey "$k" "${!k}"
 done
 setkey TRANSCRIBE "$TRANSCRIBE"
@@ -268,5 +313,4 @@ Next:
   - The \`verdict\` command is $VH/bin/verdict (status, logs, set, check, add-user, update, uninstall).
 EOF
 [ -z "$CLAUDE" ] || [ "$(setting LLM)" = stub ] || echo "  - Sign Claude Code in once, if it isn't: run \`claude\` and follow /login."
-[ -n "$(setting TUNNEL_TOKEN)" ] || [ "$(setting TUNNEL)" = quick ] || [ -f "$VH/cloudflared.yml" ] || \
-  echo "  - Put it online: \`verdict set TUNNEL_TOKEN=… PUBLIC_URL=https://…\` (from server/deploy/local/tunnel.sh)."
+[ -z "$VALUES" ] || echo "  - The settings from $VALUES are installed; Verdict doesn't need that file any more. Delete it: it holds secrets."
