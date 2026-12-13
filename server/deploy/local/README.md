@@ -34,6 +34,11 @@ Everything goes in `~/Library/Application Support/Verdict` (code, data, settings
 
    It prints the tunnel token. `/slack/events` bypasses Access (Slack proves itself with the signing secret).
 
+   Without an API token that can manage tunnels and Access, a tunnel can be made with `cloudflared tunnel login`
+   (browser), `cloudflared tunnel create <name>`, `cloudflared tunnel route dns <name> <hostname>` and
+   `cloudflared tunnel token <name>`; install with that token and `TUNNEL=local`. It has **no Access policy**:
+   only Verdict's own sign-in protects the site, so use it for testing, not for someone else's data.
+
 2. **The Slack app** (in the browser, about 5 minutes). This deployment needs its own app, because Slack sends events
    to one URL:
 
