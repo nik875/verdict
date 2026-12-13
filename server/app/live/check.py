@@ -98,6 +98,14 @@ def run(env=os.environ, http: httpx.Client | None = None, out=print) -> bool:
         n = sum(1 for x in open(users) if x.strip() and not x.startswith('#'))
         line('ok' if n else 'FAIL', 'sign-in', f'{n} account(s) in {users}')
 
+    from ..signup import enabled as signup_enabled
+    on, why = signup_enabled(env)
+    if on:
+        line('ok', 'sign-up', f"on: mail via {env['SMTP_HOST']}"
+             + (f", only {env['SIGNUP_ALLOW']}" if env.get('SIGNUP_ALLOW') else ', open to any address'))
+    else:
+        line('ok' if why == 'off' else 'FAIL', 'sign-up', why)
+
     def oauth(name: str, cid_var: str, secret_var: str, fn, provider: str):
         cid, sec = env.get(cid_var), env.get(secret_var)
         if not (cid and sec):
