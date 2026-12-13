@@ -47,6 +47,17 @@ class SlackHTTP:
                 return {'ok': False, 'error': f'http {r.status_code}'}
         return {'ok': False, 'error': 'ratelimited'}
 
+    def scopes(self) -> str | None:
+        """The scopes this token was granted, comma-separated (Slack's X-OAuth-Scopes header on auth.test), or None if
+        Slack couldn't be asked or the token is dead."""
+        try:
+            r = self.http.post(API + 'auth.test', headers={'Authorization': f'Bearer {self.token}'})
+            if not r.json().get('ok'):
+                return None
+        except (httpx.HTTPError, ValueError):
+            return None
+        return r.headers.get('x-oauth-scopes')
+
     def call(self, method: str, **params) -> dict:
         if method == 'conversations.list':
             method = 'users.conversations'

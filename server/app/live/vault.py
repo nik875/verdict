@@ -47,6 +47,9 @@ class Vault:
                   'ON CONFLICT(key) DO UPDATE SET label=excluded.label, secret=excluded.secret, error=NULL',
                   (key, provider, label, token, now))
 
+    def update_secret(self, key: str, secret: dict):
+        self.db.x('UPDATE accounts SET secret=? WHERE key=?', (self.f.encrypt(json.dumps(secret).encode()).decode(), key))
+
     def secret(self, key: str) -> dict | None:
         r = self.db.one('SELECT secret FROM accounts WHERE key=?', (key,))
         if not r:

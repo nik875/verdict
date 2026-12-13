@@ -411,6 +411,20 @@ class Actions:
             self._finish(did)
         return len(rows)
 
+    # Slack errors that mean the connection itself can't post (wrong grant, revoked or expired token): retrying won't
+    # help, reconnecting will
+    GRANT_ERRORS = ('missing_scope', 'not_allowed_token_type', 'invalid_auth', 'token_revoked', 'token_expired',
+                    'account_inactive', 'not_authed')
+    account_problem = None   # (account key, message) -> None: LiveApp marks it on the account
+
+    def _grant_error(self, account: str, code: str) -> str:
+        if code not in self.GRANT_ERRORS:
+            return code
+        msg = f"Slack won't let Verdict post as you ({code}). Reconnect Slack"
+        if self.account_problem:
+            self.account_problem(account, msg + '.')
+        return msg
+
     def _execute(self, r: dict):
         t = json.loads(r['target'])
         pid, err, status = None, None, None
@@ -433,19 +447,19 @@ class Actions:
                 p = {'channel': t['channel'], 'text': f"*{sa.users.get(sa.chris, 'Chris')}:* {slack_text(r['text'])}"}
                 if t.get('thread_ts'): p['thread_ts'] = t['thread_ts']
                 res = sa.bot.call('chat.postMessage', **p)
-                if not res.get('ok'): err = res.get('error', 'slack error')
+                if not res.get('ok'): err = self._grant_error(t['account'], res.get('error', 'slack error'))
                 else: pid = f"slack:{sa.team_id}:{t['channel']}:{res['ts']}"
             elif t['type'] == 'slack':
                 sa = self.conn.slack[t['account']]
                 channel = t.get('channel')
                 if not channel:
                     o = sa.client.call('conversations.open', users=','.join(t.get('users') or [t['user']]))
-                    if not o.get('ok'): raise RuntimeError(o.get('error'))
+                    if not o.get('ok'): raise RuntimeError(self._grant_error(t['account'], o.get('error', 'slack error')))
                     channel = o['channel']['id']
                 p = {'channel': channel, 'text': slack_text(r['text'])}
                 if t.get('thread_ts'): p['thread_ts'] = t['thread_ts']
                 res = sa.client.call('chat.postMessage', **p)
-                if not res.get('ok'): err = res.get('error', 'slack error')
+                if not res.get('ok'): err = self._grant_error(t['account'], res.get('error', 'slack error'))
                 else: pid = f"slack:{sa.team_id}:{channel}:{res['ts']}"
             elif t['type'] == 'email':
                 res = self.conn.google.gmail_send(t['to'], t.get('subject', ''), r['text'], t.get('thread_id'),

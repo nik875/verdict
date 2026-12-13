@@ -52,11 +52,20 @@ async function loadDeck(fresh = false) {
   WORKING = !!r.working;
   SCHEDULING = r.scheduling !== false;
   document.querySelectorAll('.key-remind').forEach(e => { e.hidden = !SCHEDULING; });
+  showProblems(r.problems || []);
   const [day, t] = r.now_local.split('T');
   NOW = { day, m: +t.slice(0, 2) * 60 + +t.slice(3, 5) };
   if (r.processed != null) PROCESSED = r.processed;
   return r.cards;
 }
+// a connection that needs fixing (a Slack grant that can't send, a revoked token): shown above the deck until it is
+// fixed, and tapping it opens the account panel, where Reconnect is
+function showProblems(ps) {
+  const b = $('#fixBanner');
+  b.hidden = !ps.length;
+  if (ps.length) b.textContent = `${ps[0].label || 'An account'}: ${ps[0].error}`;
+}
+document.getElementById('fixBanner').addEventListener('click', () => document.getElementById('avatar').click());
 async function loadCalendar() {
   CALENDAR = await api(`/api/calendar?start=${NOW.day}&days=7`);
 }

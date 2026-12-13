@@ -766,3 +766,11 @@ button { font: inherit; color: inherit; }
 .handoff-go { background: var(--ivory); color: var(--ink); }
 .handoff-go.done { background: rgba(251,247,238,.16); color: var(--ivory); }
 .handoff-done { margin-top: 6px; background: transparent; color: var(--ivory); }
+
+/* A connection that needs a reconnect: under the top bar, above the deck; tapping opens the account panel */
+.fix-banner {
+  position: absolute; top: 46px; left: 12px; right: 12px; z-index: 6; padding: 9px 12px; border-radius: 10px;
+  border: 1px solid rgba(232, 120, 100, .45); background: rgba(70, 28, 24, .92); color: #f6d6cf;
+  font: 500 13px/1.35 var(--sans); text-align: left; cursor: pointer;
+}
+.fix-banner[hidden] { display: none; }

@@ -18,6 +18,7 @@ import hmac
 import contextvars
 import json
 import os
+import re
 import threading
 import time
 from contextlib import asynccontextmanager
@@ -278,9 +279,13 @@ def create_app(sim=None, ticker: bool = True, signing_secret: str | None = None,
                 or any(s.db.get(f"backfill:{a['key']}") == 'running' for a in s.vault.list()))
             # every message to Chris the app has read since it was installed (the end screen's "messages processed")
             processed = s.db.one('SELECT COUNT(*) AS n FROM messages WHERE is_chris=0 AND handled=1')['n']
+            # a connection that needs a reconnect (live only): the deck shows it until it is fixed
+            problems = [{'key': a['key'], 'label': a['label'], 'error': a['error']}
+                        for a in (s.vault.list() if getattr(s, 'vault', None) else []) if a['error']]
         return {'now': iso(s.clock.now()), 'now_local': local(s.clock.now()).isoformat(timespec='minutes'),
                 'cards': cards, 'working': working, 'processed': processed,
-                'scheduling': s.conn.scheduling}   # no calendar: no Schedule screen, Later only brings a card back
+                'scheduling': s.conn.scheduling,
+                'problems': problems}   # scheduling false (no calendar): no Schedule screen, no Remind me
 
     @api.get('/api/cards/{cid}')
     def card(cid: str):
@@ -492,7 +497,18 @@ def create_app(sim=None, ticker: bool = True, signing_secret: str | None = None,
         # the page learns its mode from <html data-mode>: dev draws the phone frame and the simulation controls
         page = (PWA_DIR / 'index.html').read_text().replace(
             '<html lang="en">', f'<html lang="en" data-mode="{mode}" data-build="{build}">', 1)
+        # each script and stylesheet is asked for as name?v=<build>: a page loaded after an update can't get last
+        # build's copy from any cache, because the address itself changed
+        page = re.sub(r'((?:src|href)=")([\w./-]+\.(?:js|css))"', rf'\1\2?v={build}"', page)
         return HTMLResponse(page, headers={'Cache-Control': 'no-cache'})
+
+    @api.middleware('http')
+    async def revalidate_pwa(request, call_next):
+        # the PWA's own files: always check with the server (cheap: an ETag answer), never a heuristic fresh copy
+        r = await call_next(request)
+        if not request.url.path.startswith(('/api/', '/auth/', '/slack/')) and 'cache-control' not in r.headers:
+            r.headers['Cache-Control'] = 'no-cache'
+        return r
 
     api.mount('/', StaticFiles(directory=PWA_DIR), name='pwa')
     return api

@@ -75,6 +75,7 @@ class LiveApp:
         self.engine.inbox = collections.deque()
         self.engine.event_ok = self.sees_event
         self.actions = self.engine.actions
+        self.actions.account_problem = self.vault.mark_error   # a send Slack refused for the grant: setup shows it
         self.slack_factory, self.google_factory = slack_factory, google_factory
         self.background = background
         if self.self_only:
@@ -123,6 +124,12 @@ class LiveApp:
         with self.engine.lock:
             sa = self.conn.add_slack(key, client)
             sa.bot = bot
+        if not bot_mode and 'scope' not in secret and hasattr(client, 'scopes'):
+            # connected before the grant's scopes were stored: ask Slack once, and keep the answer
+            scope = client.scopes()
+            if scope is not None:
+                secret = {**secret, 'scope': scope}
+                self.vault.update_secret(key, secret)
         self.vault.mark_error(key, self.mode_mismatch(secret))
         return key, sa.team
 

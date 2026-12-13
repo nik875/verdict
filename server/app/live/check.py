@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import os
+from pathlib import Path
 import shutil
 import subprocess
 import sys
@@ -105,6 +106,39 @@ def mic_check(env, line):
     else: line('warn', 'Mic', f'on-device, but the {name} model is not downloaded: re-run the installer (it downloads it)')
 
 
+def check_connections(data_dir: str, send: str, http: httpx.Client, line):
+    """Each account's saved connections, as the server will use them: a Slack grant that can't send the way
+    SLACK_SEND says, a dead token, or an error the server has marked fails here, before a send is tried."""
+    from ..db import DB
+    from .slack_http import SlackHTTP
+    from .vault import Vault, load_key
+    root = os.path.join(data_dir, 'users')
+    for user in sorted(os.listdir(root)) if os.path.isdir(root) else []:
+        path = os.path.join(root, user, 'verdict.db')
+        if not os.path.exists(path):
+            continue
+        try:
+            vault = Vault(DB(path), load_key(os.path.join(root, user)))
+            accounts = vault.list()
+        except Exception as e:  # noqa: BLE001 - one unreadable account mustn't hide the others
+            line('FAIL', f'{user}', f'could not read its connections: {e!r}')
+            continue
+        for a in accounts:
+            what = f"{user}: {a['label'] or a['key']}"[:22]
+            problem = a['error']
+            if a['provider'] == 'slack' and not problem:
+                secret = vault.secret(a['key']) or {}
+                scope = SlackHTTP(secret.get('token', ''), http).scopes()
+                if scope is None:
+                    problem = 'Slack refused the saved token. Reconnect Slack.'
+                elif send == 'bot' and not secret.get('bot_token'):
+                    problem = 'Sending is set to the Verdict bot, but this connection has no bot. Reconnect Slack.'
+                elif send != 'bot' and 'chat:write' not in scope.split(','):
+                    problem = 'Sending is set to post as you, but this connection can only read. Reconnect Slack.'
+            line('FAIL' if problem else 'ok', what, problem or ('connected, can send' if a['provider'] == 'slack'
+                                                                  else 'connected'))
+
+
 def run(env=os.environ, http: httpx.Client | None = None, out=print, claude_call: bool = False) -> bool:
     http = http or httpx.Client(timeout=20)
     ok = True
@@ -154,8 +188,8 @@ def run(env=os.environ, http: httpx.Client | None = None, out=print, claude_call
         oauth('Google', 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', check_google, 'google')
         if not env.get('GOOGLE_LOGIN_HINT'):
             line('warn', 'GOOGLE_LOGIN_HINT', "not set: Google's screen won't preselect Chris's address")
-        line('ok', 'Scheduling', 'on for an account once it connects Google; off (no calendar actions, Remind me '
-             'without a calendar event) until then')
+        line('ok', 'Scheduling', 'on for an account once it connects Google; off (no calendar actions, no Remind me) '
+             'until then')
     oauth('Slack', 'SLACK_CLIENT_ID', 'SLACK_CLIENT_SECRET', check_slack, 'slack')
     line('ok' if env.get('SLACK_SIGNING_SECRET') else 'FAIL', 'SLACK_SIGNING_SECRET',
          'set' if env.get('SLACK_SIGNING_SECRET') else 'not set: /slack/events refuses every event (no live Slack)')
@@ -165,6 +199,8 @@ def run(env=os.environ, http: httpx.Client | None = None, out=print, claude_call
     else:
         line('ok', 'SLACK_SEND', 'bot: reads as Chris, a Verdict bot posts in public channels, he sends the rest himself'
              if send == 'bot' else 'user: reads and sends as Chris')
+    if env.get('VERDICT_DATA'):
+        check_connections(env['VERDICT_DATA'], send, http, line)
     teams = [t for t in (env.get('SLACK_TEAMS') or '').split(',') if t.strip()]
     if len(teams) < 2:
         line('warn', 'SLACK_TEAMS', '"Connect another workspace" won\'t preselect MAIP (set <EquiStamp id>,<MAIP id>)')
@@ -208,7 +244,9 @@ def main(argv: list[str]) -> int:
 
     def collect(text: str):
         rows.append({'state': text[:5].strip(), 'what': text[6:28].strip(), 'detail': text[29:]})
-    good = run(out=collect if as_json else print, claude_call='--claude' in argv)
+    # the server's data folder: VERDICT_DATA, or server/data as the server itself defaults (the hosted droplet)
+    env = {'VERDICT_DATA': str(Path(__file__).resolve().parents[2] / 'data'), **os.environ}
+    good = run(env, out=collect if as_json else print, claude_call='--claude' in argv)
     if as_json:
         print(json.dumps({'ready': good, 'checks': rows}, indent=1))
     else:
