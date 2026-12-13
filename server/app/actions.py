@@ -71,7 +71,8 @@ class Actions:
                 # resolved it. He can still say or type something to do, which goes through as a proposal.
                 from .ui import ui_card
                 raise ActionError(409, {'withdrawn': ui_card(c)})
-            raise ActionError(409, f"card is {c['state']}")
+            # handled already (another tab or device, the undo window): the phone drops it from the deck
+            raise ActionError(409, {'closed': c['state']})
         return c
 
     def _ctx(self, card): return card_context(self.db, card['conv_id'])

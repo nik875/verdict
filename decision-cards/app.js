@@ -11,6 +11,7 @@ const CH = {
   email:    { label: 'Email',    color: '#b5482f', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><rect x="3.5" y="5.5" width="17" height="13" rx="2"/><path d="m4 7 8 6 8-6"/></svg>' },
 };
 const KBD_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 4.5 12 2l2.5 2.5"/><rect x="3" y="8" width="18" height="12" rx="2.5"/><path d="M7 12h.01M10.3 12h.01M13.7 12h.01M17 12h.01M8 16h8"/></svg>';
+const CAL_PICK_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>';
 const ASK_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 0 1 4.9.7c0 1.7-2.5 2.2-2.5 3.6M12 17h.01"/></svg>';
 const ASK_BTN = `<button class="ask" type="button" aria-label="Ask a question about this">${ASK_SVG}</button>`;
 const MIC_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
@@ -37,6 +38,7 @@ function errText(d) {
   if (typeof d === 'string') return d.charAt(0).toUpperCase() + d.slice(1);
   if (d.blocked) return d.blocked.join(' · ');
   if (d.unfilled) return 'Fill in ' + d.unfilled.join(', ');
+  if (d.closed) return 'Already handled';
   return 'Something went wrong. Try again.';
 }
 async function loadDeck() {
@@ -479,7 +481,7 @@ async function springBack(c) {
 async function restale(c, d) {
   if (!d) try { d = await api(`/api/cards/${c.d.id}`); } catch (e) { toast(e.message); return springBack(c); }
   stamp(c, 0);
-  if (d.state !== 'open' && d.state !== 'withdrawn') { toast('Already handled'); return springBack(c); }
+  if (d.state !== 'open' && d.state !== 'withdrawn') return retire(c);
   c.d = d; c.fills = null; c.later = null; c.pick = null;
   if (DECISIONS[S.i] && DECISIONS[S.i].id === d.id) DECISIONS[S.i] = d;
   c.front.innerHTML = frontHTML(d); fitFace(c.front, 1);
@@ -490,6 +492,19 @@ async function restale(c, d) {
   toast(d.resolution ? 'Nothing was sent: this was resolved while you looked.' : 'New messages came in. Take another look.');
   announce(d.resolution ? `No longer needs you: ${d.resolution}` : `Updated: ${d.title}`);
 }
+// handled already, elsewhere or earlier (decided, dismissed, put off, expired): it leaves the deck and the next comes up,
+// rather than sitting there refusing every swipe
+async function retire(c) {
+  c.busy = true; S.locked = true;
+  stamp(c, 0);
+  toast('Already handled. Moving on.');
+  await animate(c, { wrap: [0, -app.clientHeight * 0.9, 0, 0.9], ms: 380, ease: 'throw' });
+  c.slot.remove();
+  if (c.kind === 'wild' && S.active) { const under = S.active.slot; under.classList.add('gone'); setTimeout(() => under.remove(), 450); }
+  S.locked = false;
+  advance();
+}
+const closed = e => e.status === 409 && e.detail && e.detail.closed;
 async function play(c, dir, dx = 0, dy = 0, vx = 0) {
   c.busy = true; S.locked = true;
   let chosen = c.kind === 'wild' ? { ...c.src.v, viaVoice: true } : c.d.options[c.side];
@@ -509,6 +524,7 @@ async function play(c, dir, dx = 0, dy = 0, vx = 0) {
     if (c.pick) { c.pick = null; c.fills = null; }   // pick the time again next swipe
     if (e.status === 409 && e.detail && e.detail.stale != null) return restale(c);
     if (e.status === 409 && e.detail && e.detail.withdrawn) return restale(c, e.detail.withdrawn);
+    if (closed(e)) return retire(c);
     toast(e.message); await springBack(c); return;
   }
   if (c.pick) res.actions = res.actions.map(a => a.ch === 'calendar' ? { ...a, what: `${pickWhen(c.pick)} · ${a.what}` } : a);
@@ -720,7 +736,7 @@ async function sendNote(c, src, text, done) {
     const p = await api(`/api/cards/${c.d.id}/revise`, { transcript: text, base: src.base });
     done();
     propose(c, { ...src, v: { ...p, transcript: text } });
-  } catch (e) { done(); S.locked = false; toast(e.message); }
+  } catch (e) { done(); S.locked = false; if (closed(e)) return retire(c); toast(e.message); }
 }
 
 /* ---------- Message editor: see and edit exactly what one person receives ---------- */
@@ -1049,7 +1065,8 @@ async function skipCard(c) {
   if (c && c.teaching) stopTeach(c);
   if (!c || c.busy || c.dragging || S.locked || S.wild || c.side !== 'front') return;
   c.busy = true; S.locked = true;
-  try { await api(`/api/cards/${c.d.id}/dismiss`, {}); } catch (e) { toast(e.message); c.busy = false; S.locked = false; return; }
+  try { await api(`/api/cards/${c.d.id}/dismiss`, {}); }
+  catch (e) { if (closed(e)) return retire(c); toast(e.message); c.busy = false; S.locked = false; return; }
   await animate(c, { wrap: [0, app.clientHeight * 0.75, 3, .94], ms: 420, ease: 'drop' });
   c.slot.remove();
   toast('Left unread · you’ll handle it');
@@ -1076,7 +1093,7 @@ table.addEventListener('click', e => {
   else if (e.target.closest('[data-rm-day]')) remindSet(c, { day: e.target.closest('[data-rm-day]').dataset.rmDay });
   else if (e.target.closest('[data-rm-dur]')) remindSet(c, { dur: +e.target.closest('[data-rm-dur]').dataset.rmDur });
   else if (e.target.closest('.rm-ack')) remindSet(c, { ack: !c.later.ack });
-  else if (e.target.closest('.rm-exact-btn')) { c.later.exact = true; rerenderRemind(c); c.back.querySelector('[data-rm-x="at"]')?.focus(); }
+  else if (e.target.closest('.rm-exact-btn')) { c.later.exact = !e.target.closest('.rm-exact-off'); rerenderRemind(c); }
   else if (e.target.closest('.rm-go')) confirmRemind(c);
   else if (e.target.closest('.rm-day')) {
     const g = e.target.closest('.rm-day').getBoundingClientRect();
@@ -1408,13 +1425,15 @@ function remindHTML(c) {
       <h2 class="title rm-title">${sched ? esc(event || 'Call') : '◆ Decide: ' + esc(d.title)}</h2>
       <div class="rm-when">${dayName(L.day, 'long')} · ${range(L.s, L.e)} <small>CT</small></div>
       <div class="rm-why">${why}</div>
-      <div class="rm-chips" role="group" aria-label="Day">${days.map(x => `<button type="button" class="chip-btn ${x === L.day ? 'on' : ''}" data-rm-day="${x}">${dayName(x)} ${+x.slice(8)}</button>`).join('')}</div>
-      <div class="rm-chips" role="group" aria-label="Length">${durs.map(n => `<button type="button" class="chip-btn ${n === L.dur ? 'on' : ''}" data-rm-dur="${n}">${durLabel(n)}</button>`).join('')}</div>
-      ${L.exact ? `<div class="rm-exact" role="group" aria-label="Exact date, time and length">
+      ${L.exact ? `<div class="rm-exact" role="group" aria-label="Date, start time and length">
         <label><span>Date</span><input type="date" data-rm-x="day" value="${L.day}" min="${NOW.day}"></label>
         <label><span>Start</span><input type="time" step="300" data-rm-x="at" value="${String(Math.floor(L.s / 60)).padStart(2, '0')}:${String(L.s % 60).padStart(2, '0')}"></label>
         <label><span>Minutes</span><input type="number" inputmode="numeric" min="5" max="240" step="5" data-rm-x="dur" value="${L.dur}"></label>
-      </div>` : `<button type="button" class="rm-exact-btn">Pick any date, time or length</button>`}
+      </div>
+      <button type="button" class="rm-exact-btn rm-exact-off">‹ Suggested days and lengths</button>`
+      : `<div class="rm-chips" role="group" aria-label="Day">${days.map(x => `<button type="button" class="chip-btn ${x === L.day ? 'on' : ''}" data-rm-day="${x}">${dayName(x)} ${+x.slice(8)}</button>`).join('')}</div>
+      <div class="rm-chips" role="group" aria-label="Length">${durs.map(n => `<button type="button" class="chip-btn ${n === L.dur ? 'on' : ''}" data-rm-dur="${n}">${durLabel(n)}</button>`).join('')}</div>
+      <button type="button" class="rm-exact-btn">${CAL_PICK_SVG}<span>Another date, time or length</span><b aria-hidden="true">›</b></button>`}
       <div class="rm-day" aria-label="${dayName(L.day, 'long')}: tap to move the block">
         ${hours.map(h => `<div class="rm-hour" style="top:${pct(h)}%"><span>${(h / 60) % 12 || 12}${h === DAY_START ? ' AM' : h === 12 * 60 ? ' PM' : ''}</span></div>`).join('')}
         ${blocks}
@@ -1516,6 +1535,7 @@ async function confirmRemind(c) {
     await api(`/api/cards/${d.id}/later`, { day: L.day, m: L.s, minutes: L.dur, ack: L.ack, ack_text: L.ack ? ackText(L) : null });
   } catch (e) {
     if (e.status === 409 && e.detail && e.detail.withdrawn) return restale(c, e.detail.withdrawn);
+    if (closed(e)) return retire(c);
     toast(e.message); c.busy = false; S.locked = false; return;
   }
   const actions = [{ ch: 'calendar', who: 'You', what: `${dayName(L.day, 'long')}, ${range(L.s, L.e)} · ◆ Decide: ${d.title}` }];

@@ -621,10 +621,15 @@ button { font: inherit; color: inherit; }
 
 /* Schedule / Remind me: any date, time and length */
 .rm-exact-btn {
-  align-self: flex-start; margin-top: max(10px, 2.8cqw); padding: 4px 0; border: none; background: transparent;
-  font-size: max(13px, 3.8cqw); font-weight: 500; color: var(--ink-2); text-decoration: underline;
-  text-underline-offset: 3px; text-decoration-color: var(--rule); cursor: pointer;
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; margin-top: max(8px, 2.2cqw);
+  padding: 0 14px; border: 1px solid var(--rule); border-radius: 12px; background: transparent;
+  font-size: max(13px, 3.8cqw); font-weight: 500; color: var(--ink-2); cursor: pointer; text-align: left;
 }
+.rm-exact-btn svg { width: 18px; height: 18px; flex: none; color: var(--muted); }
+.rm-exact-btn span { flex: 1; }
+.rm-exact-btn b { font-weight: 400; font-size: 1.3em; color: var(--muted); }
+.rm-exact-btn:active { background: rgba(0,0,0,.05); }
+.rm-exact-btn.rm-exact-off { width: auto; min-height: 32px; align-self: flex-start; border: none; padding: 0; color: var(--muted); font-weight: 400; }
 .rm-exact { display: flex; gap: 8px; margin-top: max(10px, 2.8cqw); }
 .rm-exact label { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1 1 0; }
 .rm-exact label:first-child { flex: 1.5 1 0; }
