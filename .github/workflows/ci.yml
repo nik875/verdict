@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  no-private-data:
+    # The repo is public. Anything .gitignore marks as private (the hackathon export, transcripts, eval gold and runs,
+    # credentials) must never be tracked; fail if any is.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: No tracked file matches .gitignore
+        run: |
+          bad=$(git ls-files -ci --exclude-standard)
+          if [ -n "$bad" ]; then echo "::error::tracked files that .gitignore marks private:"; echo "$bad"; exit 1; fi
+
+  server:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: server/requirements.txt
+      - run: pip install -r requirements.txt
+      # Without the export only the tests marked no_data run (sign-in, contract); the rest skip by design.
+      - run: python -m pytest -q tests
+
+  pwa:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: JS syntax
+        run: for f in decision-cards/*.js; do node --check "$f"; done
+      - name: Deploy script syntax
+        run: bash -n server/deploy/deploy.sh
