@@ -205,7 +205,10 @@ def test_live_slack_events_need_a_signing_secret(tmp_path, monkeypatch):
     monkeypatch.delenv('SLACK_SIGNING_SECRET', raising=False)
     a = LiveApp(str(tmp_path / 'v.db'), str(tmp_path), StubLLM(), config=Config({}), background=False)
     with TestClient(create_app(a, ticker=False)) as c:
-        assert c.post('/slack/events', json={'type': 'url_verification', 'challenge': 'x'}).status_code == 503
+        # creating the Slack app verifies the URL before the secret exists: only that is answered
+        assert c.post('/slack/events', json={'type': 'url_verification', 'challenge': 'x'}).json() == {'challenge': 'x'}
+        assert c.post('/slack/events', json={'type': 'event_callback', 'event': {}}).status_code == 503
+        assert not a.engine.inbox
 
 
 # ---- the HTTP clients ------------------------------------------------------------------------------------------------

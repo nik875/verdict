@@ -362,6 +362,14 @@ def create_app(sim=None, ticker: bool = True, signing_secret: str | None = None,
     async def slack_events(req: Request):
         raw = await req.body()
         if not secret and not dev:
+            # Creating the Slack app checks this URL before its signing secret can be known: echo the challenge (it
+            # reveals nothing), refuse everything else.
+            try:
+                p = json.loads(raw or b'{}')
+            except ValueError:
+                p = {}
+            if isinstance(p, dict) and p.get('type') == 'url_verification' and isinstance(p.get('challenge'), str):
+                return {'challenge': p['challenge'][:200]}
             raise HTTPException(503, 'SLACK_SIGNING_SECRET is not set')
         if secret:
             ts = req.headers.get('X-Slack-Request-Timestamp', '0')
