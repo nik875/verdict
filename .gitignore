@@ -38,3 +38,6 @@ APP-SPEC.md
 questions-for-chris.md
 *transcript*
 interview*
+
+# OpenAI key, never commit
+OPENAI_API_KEY.txt

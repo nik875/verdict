@@ -46,6 +46,9 @@ Environment variables:
   `eval/llm.py` makes, using whatever Claude Code account the server user is signed in to. Install Claude Code and
   sign in once first (`claude`, then `/login`; or `claude setup-token` and export `CLAUDE_CODE_OAUTH_TOKEN`).
   `CLAUDE_BIN` overrides the binary path. Default is the stub.
+- `OPENAI_API_KEY`: the mic. Voice clips are transcribed by OpenAI (`app/transcribe.py`). Without the variable, the
+  key is read from `OPENAI_API_KEY.txt` at the repo root (gitignored). `OPENAI_TRANSCRIBE_MODEL` defaults to
+  `gpt-4o-transcribe`.
 
 The database is in memory, and a restart replays from `SIM_START`.
 
@@ -67,6 +70,7 @@ The database is in memory, and a restart replays from `SIM_START`.
 | `GET /api/deck` | open cards, oldest first, plus `now_local` |
 | `POST /api/cards/{id}/decide` | `{choice: left\|right\|proposal, proposal_id?, fills?}` → `{decision_id, undo_until, actions}`; 409 if a recipient is blocked, 422 if a `[blank]` is unfilled |
 | `POST /api/decisions/{id}/undo` / `retry` | inside the undo window / after a failed send |
+| `POST /api/cards/{id}/transcribe` | raw audio body (content-type = its MIME type) → `{text}`, via OpenAI |
 | `POST /api/cards/{id}/revise` | `{transcript, base}`: a voice or typed note becomes a proposal |
 | `POST /api/cards/{id}/later` | `{day, m, minutes, ack, ack_text}`: a `◆ Decide:` calendar block |
 | `POST /api/cards/{id}/dismiss` | Chris handles it; muted for 7 days |

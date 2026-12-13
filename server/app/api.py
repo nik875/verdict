@@ -150,6 +150,25 @@ def create_app(sim: SimApp | None = None, ticker: bool = True, signing_secret: s
         p = run(S().actions.revise, cid, body.transcript, body.base)
         return ui_proposal(p)
 
+    @api.post('/api/cards/{cid}/transcribe')
+    async def transcribe(cid: str, request: Request):
+        """The mic: the recorded clip is the raw body (its MIME type in content-type). Returns {text} for /revise."""
+        from fastapi.concurrency import run_in_threadpool
+        from .transcribe import transcribe as stt
+        c = card_or_404(cid)
+        audio = await request.body()
+        if len(audio) < 200:
+            raise HTTPException(400, 'empty recording')
+        if len(audio) > 20_000_000:
+            raise HTTPException(413, 'recording too long')
+        u = ui_card(c)
+        hint = f"About: {u['title']}. People: Chris, {u['source']['from']}."
+        try:
+            text = await run_in_threadpool(stt, audio, request.headers.get('content-type', ''), hint)
+        except RuntimeError as e:
+            raise HTTPException(502, str(e))
+        return {'text': text}
+
     @api.post('/api/cards/{cid}/later')
     def later(cid: str, body: Later):
         if body.start:

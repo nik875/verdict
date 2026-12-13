@@ -55,8 +55,9 @@ prints. HTTPS is needed for the mic, notifications and "Add to Home Screen".
 - **Sending** goes to the server first. If a message still has a blank only Chris can fill (`[your time]`), a text
   box asks for it. If a recipient can't be reached, the card springs back with the reason. After a send, an **Undo**
   bar stays up for the server's undo window (5 s). Nothing leaves until that window closes.
-- **Voice** uses the phone's own speech recognition (Web Speech API). Only the text goes to the server, which drafts the
-  proposal. Where speech recognition isn't available, the keyboard does the same thing.
+- **Voice:** holding the mic (or Space) records a clip. On release, the clip goes to the server, which transcribes it
+  with OpenAI and then drafts the proposal from the text. Where the browser can't record (it needs https or
+  localhost), the keyboard does the same thing.
 - **A failed send** reopens the card with the error on it. Swiping again retries.
 - When the last card is done, a check mark draws itself, followed by a summary of what was decided and sent, and a
   "Turn on notifications" button (Web Push; iOS asks for permission only from a tap). The page checks every 10 s

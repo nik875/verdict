@@ -477,7 +477,7 @@ addEventListener('blur', releaseAll);
 document.addEventListener('visibilitychange', () => { if (document.hidden) releaseAll(); });
 
 /* =========================================================
-   Voice: hold-to-talk (speech recognised on the phone)
+   Voice: hold-to-talk (recorded on the phone, transcribed on the server)
    ========================================================= */
 let L = null;
 let micPointer = null;
@@ -500,32 +500,15 @@ function nudgeMic(c) {
   toast('Press and hold the mic while you talk');
 }
 
-// Speech is recognised on the phone (Web Speech API); only the text goes to the server.
-const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-const said = () => (L ? `${L.final} ${L.interim}`.replace(/\s+/g, ' ').trim() : '');
+// The mic records while held; the clip is transcribed on the server (OpenAI) and the text drafted like a typed note.
+const REC_TYPES = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'];
+const CAN_REC = !!(navigator.mediaDevices?.getUserMedia && window.MediaRecorder);
 function startListen(c) {
   if (L) return;
-  if (!SR) { toast('Voice isn’t available here. Type instead.'); micPointer = null; return openCompose(c); }
+  if (!CAN_REC) { toast('Voice isn’t available here. Type instead.'); micPointer = null; return openCompose(c); }
   S.locked = true;
-  const src = voiceSource(c);
-  const rec = new SR();
-  L = { c, src, rec, final: '', interim: '', t0: performance.now(), holding: true, timer: null, raf: null };
-  rec.lang = 'en-US'; rec.continuous = true; rec.interimResults = true;
-  rec.onresult = e => {
-    if (!L || L.rec !== rec) return;
-    let fin = '', int = '';
-    for (const r of e.results) { if (r.isFinal) fin += r[0].transcript + ' '; else int += r[0].transcript + ' '; }
-    L.final = fin; L.interim = int; renderWords();
-  };
-  rec.onerror = e => {
-    if (!L || L.rec !== rec || e.error === 'no-speech' || e.error === 'aborted') return;
-    toast(e.error === 'not-allowed' ? 'Allow the microphone to talk to the deck' : 'Couldn’t hear that');
-  };
-  rec.onend = () => {   // phones stop after a pause: keep listening while the mic is held
-    if (!L || L.rec !== rec) return;
-    if (L.holding) { try { rec.start(); } catch (_) {} } else draft();
-  };
-  try { rec.start(); } catch (_) {}
+  L = { c, src: voiceSource(c), text: '', t0: performance.now(), holding: true, timer: null, raf: null, level: 0 };
+  recordClip(L);
   const r = $('.mic', upFace(c)).getBoundingClientRect(), a = app.getBoundingClientRect();
   listenMic.style.left = (r.left + r.width / 2 - a.left) + 'px';
   listenMic.style.top = (r.top + r.height / 2 - a.top) + 'px';
@@ -538,7 +521,12 @@ function startListen(c) {
   const bars = [...wave.children];
   const tick = t => {
     if (!L) return;
-    const live = L.holding ? 1 : 0.15;
+    if (L.an) {    // bars follow the mic's loudness
+      L.an.getByteTimeDomainData(L.buf);
+      let sum = 0; for (const v of L.buf) sum += (v - 128) ** 2;
+      L.level = L.level * 0.6 + Math.min(1, Math.sqrt(sum / L.buf.length) / 40) * 0.4;
+    }
+    const live = L.holding ? 0.1 + 0.9 * L.level : 0.15;
     bars.forEach((b, i) => {
       const env = Math.sin((i / (bars.length - 1)) * Math.PI);
       b.style.height = (5 + live * env * (12 + 24 * Math.abs(Math.sin(t / 140 + i * 1.7) * Math.sin(t / 333 + i)))).toFixed(1) + 'px';
@@ -547,42 +535,78 @@ function startListen(c) {
   };
   L.raf = requestAnimationFrame(tick);
 }
+async function recordClip(l) {
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
+  catch (e) {
+    if (L === l) { endListen(); S.locked = false; }
+    toast(e.name === 'NotAllowedError' ? 'Allow the microphone to talk to the deck' : `Mic unavailable: ${e.message}`);
+    return;
+  }
+  if (L !== l || !l.holding) { stream.getTracks().forEach(t => t.stop()); return; }   // let go while the browser asked
+  l.stream = stream;
+  try {
+    l.ctx = new AudioContext();
+    l.an = l.ctx.createAnalyser(); l.an.fftSize = 512; l.buf = new Uint8Array(l.an.fftSize);
+    l.ctx.createMediaStreamSource(stream).connect(l.an);
+  } catch (_) { l.an = null; }
+  const type = REC_TYPES.find(t => MediaRecorder.isTypeSupported(t));
+  const chunks = [];
+  l.rec = new MediaRecorder(stream, type ? { mimeType: type } : undefined);
+  l.rec.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
+  l.rec.onstop = () => { l.blob = new Blob(chunks, { type: l.rec.mimeType || type || 'audio/webm' }); draft(); };
+  l.rec.start();
+}
+function closeMic(l) {
+  if (l.rec && l.rec.state !== 'inactive') { l.rec.onstop = null; try { l.rec.stop(); } catch (_) {} }
+  if (l.stream) l.stream.getTracks().forEach(t => t.stop());
+  if (l.ctx) l.ctx.close().catch(() => {});
+  l.stream = l.ctx = l.an = null;
+}
 function renderWords() {
-  const fin = L.final.trim().split(/\s+/).filter(Boolean), int = L.interim.trim().split(/\s+/).filter(Boolean);
-  if (!fin.length && !int.length) { listenText.innerHTML = '<span class="placeholder">Say what you want to happen…</span>'; return; }
-  listenText.innerHTML = fin.map(w => `<span class="w">${esc(w)}</span>`)
-    .concat(int.map(w => `<span class="w${L.holding ? ' interim' : ''}">${esc(w)}</span>`)).join(' ') + '<span class="caret"></span>';
+  const ws = L.text.trim().split(/\s+/).filter(Boolean);
+  if (!ws.length) { listenText.innerHTML = `<span class="placeholder">${L.holding ? 'Say what you want to happen…' : '…'}</span>`; return; }
+  listenText.innerHTML = ws.map(w => `<span class="w">${esc(w)}</span>`).join(' ') + '<span class="caret"></span>';
 }
 function stopListen() {
   if (!L || !L.holding) return;
   L.holding = false;
-  if (performance.now() - L.t0 < 450 && !said()) {   // a tap, not a hold
+  if (performance.now() - L.t0 < 450 || !L.rec) {   // a tap, not a hold (or the mic never opened)
     const c = L.c; endListen();
     S.locked = false;
     nudgeMic(c);
     return;
   }
+  listenEl.classList.add('drafting');
+  listenLabel.textContent = 'Transcribing';
   renderWords();
-  try { L.rec.stop(); } catch (_) {}
-  L.timer = setTimeout(draft, 1500);   // in case the recogniser never reports that it ended
+  L.rec.stop();    // its onstop hands the clip to draft()
 }
 function endListen() {
   if (!L) return;
   clearTimeout(L.timer); cancelAnimationFrame(L.raf);
-  L.rec.onend = null; try { L.rec.abort(); } catch (_) {}
+  closeMic(L);
   L = null;
   listenEl.classList.remove('on', 'drafting');
 }
 async function draft() {
   if (!L || L.drafting) return;
-  L.drafting = true;
-  clearTimeout(L.timer);
-  const text = said(), c = L.c, src = L.src;
-  if (!text) { endListen(); S.locked = false; toast('Didn’t catch that. Hold the mic while you talk.'); return; }
-  L.final = text; L.interim = ''; renderWords();
-  listenEl.classList.add('drafting');
+  const l = L;
+  l.drafting = true;
+  closeMic(l);
+  const fail = msg => { if (L === l) { endListen(); S.locked = false; } toast(msg); };
+  let text;
+  try {
+    const r = await fetch(`/api/cards/${l.c.d.id}/transcribe`, { method: 'POST', headers: { 'content-type': l.blob.type }, body: l.blob });
+    if (r.status === 401) { location.href = '/login?next=' + encodeURIComponent(location.pathname + location.search); return; }
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.status);
+    text = ((await r.json()).text || '').trim();
+  } catch (e) { return fail(`Couldn’t transcribe that: ${e.message}`); }
+  if (L !== l) return;
+  if (!text) return fail('Didn’t catch that. Hold the mic while you talk.');
+  l.text = text; renderWords();
   listenLabel.textContent = 'Drafting';
-  await sendNote(c, src, text, endListen);
+  await sendNote(l.c, l.src, text, endListen);
 }
 // a voice note or typed instruction becomes a proposal card, drafted on the server
 async function sendNote(c, src, text, done) {

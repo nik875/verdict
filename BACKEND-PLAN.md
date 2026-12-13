@@ -308,8 +308,9 @@ Every side effect is a row in `outbox`, so a crash never sends twice and never s
   instructions"). The model's output only ever becomes a **proposal Chris sees and approves**: nothing is sent without
   his swipe, and recipients are resolved by code, never taken as raw addresses.
 - **Voice:** the PWA records with `MediaRecorder` and uploads the audio clip.
-  - The server transcribes it with **faster-whisper (small or base, CPU) on the VM**, so the audio never goes to
-    another vendor. It takes about 1 to 3 seconds for a 15-second clip on this VM.
+  - The server transcribes it with **OpenAI's transcription API (`gpt-4o-transcribe`)**, given the card's title and
+    asker as a spelling hint (`app/transcribe.py`, `POST /api/cards/:id/transcribe`). The clip goes to OpenAI;
+    faster-whisper on the VM remains the option if the audio must stay on our machine.
   - `voice.md` then turns the transcript into a proposal.
   - Fallback with no backend work: the keyboard box plus iOS's own dictation key.
 
@@ -364,7 +365,7 @@ companion is deferred.
    executor**: outbox, tag, undo window, failure state.
 6. **Google:** Calendar (freeBusy, slot finder ported from `app.js`, `◆` blocks, Later resurfacing in the scheduler),
    then Gmail (poll, thread replies, mark read).
-7. **Voice:** `MediaRecorder` upload, faster-whisper on the VM, then `voice.md` into a proposal card.
+7. **Voice:** `MediaRecorder` upload, OpenAI transcription, then `voice.md` into a proposal card.
 
 **Later, not now:** Beeper companion; MAIP Google; settings screen; nightly backups.
 

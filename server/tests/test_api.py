@@ -206,3 +206,33 @@ def test_sim_controls(env):
     assert st['sim'] and st['paused'] and st['now'] == '2026-12-10T14:00:00.000Z'
     st = client.post('/api/sim', json={'advance': 3600}).json()
     assert st['now'] == '2026-12-10T15:00:00.000Z'
+
+
+def test_transcribe_sends_clip_with_card_hint(env, monkeypatch):
+    from app import transcribe as T
+    sim, client = env
+    ch, c = _ask(sim, client)
+    seen = {}
+
+    def fake(audio, mime, hint):
+        seen.update(audio=audio, mime=mime, hint=hint)
+        return 'yes, approve it'
+    monkeypatch.setattr(T, 'transcribe', fake)
+    clip = b'\x1aE\xdf\xa3' + b'\0' * 400
+    r = client.post(f"/api/cards/{c['id']}/transcribe", content=clip, headers={'content-type': 'audio/webm;codecs=opus'})
+    assert r.status_code == 200 and r.json() == {'text': 'yes, approve it'}
+    assert seen['audio'] == clip and seen['mime'].startswith('audio/webm') and IDS.quiet_name in seen['hint']
+    assert client.post(f"/api/cards/{c['id']}/transcribe", content=b'x', headers={'content-type': 'audio/webm'}).status_code == 400
+    assert client.post('/api/cards/nope/transcribe', content=clip, headers={'content-type': 'audio/webm'}).status_code == 404
+
+
+def test_transcribe_reports_provider_failure(env, monkeypatch):
+    from app import transcribe as T
+    sim, client = env
+    ch, c = _ask(sim, client)
+
+    def broken(*a):
+        raise RuntimeError('transcription failed (401): bad key')
+    monkeypatch.setattr(T, 'transcribe', broken)
+    r = client.post(f"/api/cards/{c['id']}/transcribe", content=b'\0' * 400, headers={'content-type': 'audio/webm'})
+    assert r.status_code == 502 and 'bad key' in r.json()['detail']
