@@ -54,10 +54,15 @@ prints. HTTPS is needed for the mic, notifications and "Add to Home Screen".
   - **Adjusting:** day and length chips recompute the slot. Tapping the day view moves the block.
   - **Acknowledgement:** an optional "Let them know" message, off by default (APP-SPEC open question 6).
   - One tap on "Remind me Tue 2:30 PM" adds the `◆ Decide: …` block. Back, or any swipe, returns to the decision.
-- **Open thread** ("From <sender> via Slack", under the top buttons) is **greyed out for now**: it shows the source but
-  does nothing. It will open the message's permalink from the server, or the platform's app on a phone when there is
-  none, and change nothing (no messages marked read, the card stays put). To switch it on, set `OPEN_THREAD_ON = true`
-  in `app.js`.
+- **Open thread** ("From <sender> via Slack", under the top buttons) opens the source message and changes nothing
+  (no messages marked read, the card stays put). The server sends each card's links as `source.open_url` (web) and
+  `source.app_url` (app, when there is one):
+  - **Slack:** the message permalink, with `thread_ts` for a reply so it opens in its thread. Slack itself opens it in
+    the app when installed (universal link on a phone, the "Open in Slack" hand-off on desktop), else in the browser.
+  - **Email:** Gmail on the web (`#all/<thread>` with `authuser`, so archived threads and a second signed-in account
+    work). On iPhone the deck first tries the Gmail app (`googlegmail:///cv=<thread>/accountId=1`, an undocumented
+    scheme) and goes to the web link if the app hasn't taken over after 1.5 s.
+  - The button is greyed out on a card with no link (the sample card).
 - **Sending** goes to the server first. If a message still has a blank only Chris can fill (`[your time]`), a text
   box asks for it. If a recipient can't be reached, the card springs back with the reason. After a send, an **Undo**
   bar stays up for the server's undo window (5 s). Nothing leaves until that window closes.
@@ -81,10 +86,7 @@ prints. HTTPS is needed for the mic, notifications and "Add to Home Screen".
 
 ## Not built yet
 
-- **Open the thread from the card.** The "From X via Slack" line on the front of a card should be a real button that
-  opens the Slack app on that exact thread, in the live version. Most of it is in place: the button calls
-  `openThread`, and the server sends each card's message permalink as `source.open_url`. It is switched off with
-  `OPEN_THREAD_ON` in `app.js` until live mode gives real permalinks that open in the app on the phone.
+- Nothing on the list right now.
 
 ## If the phone shows an old build
 

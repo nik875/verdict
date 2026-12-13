@@ -64,7 +64,7 @@ def ui_card(card: dict) -> dict:
     return {
         'id': card['id'], 'state': card['state'], 'version': card['versions'],
         'source': {'ch': ch, 'label': label, 'from': c.get('asker') or src['chat'], 'time': _clock(ask),
-                   'open_url': src.get('open_url')},
+                   'open_url': src.get('open_url'), 'app_url': src.get('app_url')},
         'title': c['title'], 'summary': c['summary'], 'deadline_quote': c.get('deadline_quote'),
         'options': opts and {'left': ui_option(opts[0]), 'right': ui_option(opts[1])},
         'later': {'arrived': _daym(ask), 'kind': LATER_KIND.get(c.get('type'), 'decision'),

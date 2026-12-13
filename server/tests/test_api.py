@@ -41,7 +41,7 @@ def test_deck_ui_shape(env):
     sim, client = env
     ch, c = _ask(sim, client)
     assert c['source'] == {'ch': 'slack', 'label': 'Slack DM', 'from': IDS.quiet_name, 'time': c['source']['time'],
-                           'open_url': c['source']['open_url']}
+                           'open_url': c['source']['open_url'], 'app_url': None}
     left = c['options']['left']
     assert left['short'] and left['title'] and left['actions'][0] == {'ch': 'slack', 'who': IDS.quiet_name,
                                                                      'what': 'Yes, go ahead.'}

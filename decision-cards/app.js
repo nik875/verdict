@@ -88,11 +88,8 @@ function patternHTML() { return ''; }
 const X_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>';
 const OUT_SVG = '<svg class="out" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 5h5v5M19 5l-8 8M17 14v4a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1h4"/></svg>';
 const BELL_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/></svg>';
-// Open thread is greyed out until it's built with the backend (APP-SPEC "Open thread"). Set true to enable it.
-// TODO (asked for, not built yet): the "From X via Slack" line is to be a real button that opens the Slack app on
-// that exact thread in the live version, via the message's permalink (deep link into the app on a phone). See
-// decision-cards/README.md "Not built yet".
-const OPEN_THREAD_ON = false;
+// Open thread: the "From X via Slack" line opens the source message in its own app when it's installed, otherwise
+// on the web. It's greyed out on a card with no link (the sample card, or a Slack workspace since disconnected).
 function frontHTML(d) {
   return `${corners(d)}
     <div class="body">
@@ -100,7 +97,7 @@ function frontHTML(d) {
         <button class="ta ta-dismiss" type="button" aria-label="Dismiss: handle it yourself, messages stay unread">Dismiss</button>
         <button class="ta ta-remind" type="button" aria-label="Remind me later with a calendar block">${BELL_SVG}Remind me</button>
       </div>
-      <button class="source open-thread" type="button"${OPEN_THREAD_ON ? '' : ' disabled'} aria-label="${OPEN_THREAD_ON ? 'Open the thread: ' : 'Open thread, not available yet: '}from ${esc(d.source.from)} via ${CH[d.source.ch].label}">${badge(d.source.ch)}<span>From <b>${esc(d.source.from)}</b> via ${CH[d.source.ch].label}${d.source.time ? ` · ${esc(d.source.time)}` : ''}</span>${OUT_SVG}</button>
+      <button class="source open-thread" type="button"${d.source.open_url ? '' : ' disabled'} aria-label="${d.source.open_url ? 'Open the thread: ' : 'Open thread, not available: '}from ${esc(d.source.from)} via ${CH[d.source.ch].label}">${badge(d.source.ch)}<span>From <b>${esc(d.source.from)}</b> via ${CH[d.source.ch].label}${d.source.time ? ` · ${esc(d.source.time)}` : ''}</span>${OUT_SVG}</button>
       ${d.resolution ? `<div class="resolved"><div class="tag">No longer needs you</div><p>${esc(d.resolution)}</p></div>` : ''}
       <p class="summary lead">${esc(d.summary)}</p>
       ${d.error ? `<p class="card-error">${esc(d.error)}. Swipe to try again.</p>` : ''}
@@ -1132,13 +1129,29 @@ async function dismissWild(dir, dy = 0) {
 }
 // card ✕: he'll handle it himself. Nothing is sent and the messages stay unread.
 // Open thread: hand off to the platform's own app. Read-only: nothing is marked read and the card stays put.
-// It uses the message permalink from the server (APP-SPEC "Open thread"); without one it opens the app.
+// Slack: the message permalink. Slack opens it in its app when installed (universal link on a phone, the "Open in
+// Slack" hand-off on desktop) and in the browser otherwise. Email: Gmail on the web; on iPhone the Gmail app first
+// (app_url), falling back to the web if the app didn't take over within a moment (it isn't installed).
+const IOS = /iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 function openThread(c) {
-  if (!OPEN_THREAD_ON || !c || c.busy || c.dragging || c.side !== 'front') return;
-  const ch = CH[c.d.source.ch], url = c.d.source.open_url;
-  toast(`Opening ${ch.label}…`);
-  if (url) window.open(url, '_blank', 'noopener');
-  else if (ch.app && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)) location.href = ch.app;
+  if (!c || c.busy || c.dragging || c.side !== 'front') return;
+  const { open_url: url, app_url: app } = c.d.source;
+  if (!url) return;
+  toast(`Opening ${CH[c.d.source.ch].label}…`);
+  if (app && IOS) return tryApp(app, url);
+  window.open(url, '_blank', 'noopener');
+}
+function tryApp(app, web) {
+  let left = false;
+  const gone = () => { left = true; };
+  addEventListener('pagehide', gone, { once: true });
+  addEventListener('blur', gone, { once: true });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) gone(); }, { once: true });
+  location.href = app;
+  setTimeout(() => {
+    removeEventListener('pagehide', gone); removeEventListener('blur', gone);
+    if (!left && !document.hidden) location.href = web;   // not a popup: one opened from a timer is blocked
+  }, 1500);
 }
 async function skipCard(c) {
   if (c && c.teaching) stopTeach(c);

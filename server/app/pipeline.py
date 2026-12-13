@@ -28,6 +28,7 @@ import json
 import os
 import re
 from concurrent.futures import ThreadPoolExecutor
+from urllib.parse import quote
 
 from . import contract as C
 from .recipients import card_context, resolve_all
@@ -45,6 +46,14 @@ SOURCE_LABEL = {'slack': 'Slack', 'email': 'Email'}
 
 
 # ---- model inputs (same text as eval/pipeline/frame.py and eval/stream.py) -----------------------------------------
+def gmail_links(thread_id: str, account: str | None) -> tuple[str, str]:
+    """Where "Open thread" takes an email: (web, app). The web link uses #all/, so an archived thread still opens,
+    and authuser picks Chris's account when the browser is signed in to several. The app link is the Gmail iOS app's
+    URL scheme (undocumented by Google); the deck tries it on iPhone and falls back to the web link."""
+    web = 'https://mail.google.com/mail/' + (f'?authuser={quote(account)}' if account else 'u/0/') + f'#all/{thread_id}'
+    return web, f'googlegmail:///cv={thread_id}/accountId=1'
+
+
 def fmt(m: dict, limit: int = 1500) -> str:
     who = 'CHRIS' if m['is_chris'] else m['sender']
     body = ' '.join((m['text'] or '').split())[:limit]
@@ -276,16 +285,17 @@ class Pipeline:
         ref = json.loads(newest['ref'])
         if newest['source'] == 'slack':
             sa = self.conn.slack.get(newest['account'])
-            open_url = sa.permalink(ref['channel'], ref['ts']) if sa else None
+            open_url = sa.permalink(ref['channel'], ref['ts'], ref.get('thread_ts')) if sa else None
+            app_url = None
         else:
-            open_url = f"https://mail.google.com/mail/u/0/#inbox/{ref['thread_id']}"
+            open_url, app_url = gmail_links(ref['thread_id'], self.conn.chris_email)
         content = dict(framed)
         content['options'] = [dict(o, actions=resolve_all(self.db, self.conn, ctx, o['actions']))
                               for o in framed['options']]
         content.update(card_id=card_id, message_ids=[m['id'] for m in msgs], prompt_version=C.FRAME_VERSION,
                        source={'platform': SOURCE_LABEL.get(newest['source'], newest['source']),
                                'network': newest['account'], 'chat': newest['conv_title'],
-                               'conv_type': newest['conv_type'], 'open_url': open_url},
+                               'conv_type': newest['conv_type'], 'open_url': open_url, 'app_url': app_url},
                        ask_ts=msgs[0]['ts'])
         return content
 

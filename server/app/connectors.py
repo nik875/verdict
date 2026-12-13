@@ -48,8 +48,14 @@ class SlackAccount:
     def conv_id(self, channel: str) -> str:
         return f'slack:{self.team_id}:{channel}'
 
-    def permalink(self, channel: str, ts: str) -> str:
-        return f"https://{self.domain}.slack.com/archives/{channel}/p{ts.replace('.', '')}"
+    def permalink(self, channel: str, ts: str, thread_ts: str | None = None) -> str:
+        """The message's web permalink, in the form chat.getPermalink returns. Slack opens it in its app when the app
+        is installed (a universal link on phones, the "Open in Slack" hand-off on desktop) and in the browser if not.
+        A reply in a thread carries the parent's ts, so it opens in its thread."""
+        url = f"https://{self.domain}.slack.com/archives/{channel}/p{ts.replace('.', '')}"
+        if thread_ts and thread_ts != ts:
+            url += f'?thread_ts={thread_ts}&cid={channel}'
+        return url
 
 
 class Connectors:
