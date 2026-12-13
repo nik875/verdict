@@ -50,7 +50,14 @@ Live mode, connectors (`app/live/`; the one-time Slack and Google app setup is i
   workspace", the one not connected yet is preselected.
 - `TOKEN_KEY`: Fernet key the OAuth tokens are encrypted with in SQLite. Without it, one is generated into
   `data/token.key` on first run. Keep it out of database backups.
-- `DB_PATH`: default `data/verdict.db`. `LLM=stub` runs live mode on the stub model (default there is `claude`).
+- Accounts are separate: every sign-in account gets its own folder, `data/users/<name>/` (mode 0700), with its own
+  database (connected Slack and Google, cards, decisions, outbox, push subscriptions, setup progress). A request only
+  reaches the signed-in account's data. When two accounts connect the same Slack workspace, an event is stored only by
+  the accounts whose own token is in that conversation. An account removed from `AUTH_USERS_FILE` is no longer served
+  or read (its folder stays until deleted by hand). `app/live/tenants.py`.
+- `LEGACY_DB_OWNER=<name>`: the single `data/verdict.db` from before accounts were separated becomes that account's on
+  the next start. Without it the old file is left unused. `LLM=stub` runs live mode on the stub model (default there
+  is `claude`).
 
 A connector that's not configured shows as "Not set up on this server yet" on the welcome screen. `python -m app.live.check` says which settings are missing and checks that Google and Slack accept the keys. `python -m app.live.check slack-manifest <PUBLIC_URL>` prints the Slack app to paste into api.slack.com. Deploying: `deploy/README.md`. Gmail is polled
 every 30 seconds; Slack arrives through the Events API. Connecting a source backfills the last 7 days in the
@@ -73,10 +80,11 @@ Dev mode (the simulation):
 - `JIT_BUFFER` (default 3): the deck cap. Every batch is framed as soon as it closes, newest first, with up to 8
   conversations' model calls at once. New cards wait hidden (`queued`); the newest are shown while the deck has room.
   The backlog from before install fills it only to one short of the cap, so new arrivals have room. `0`: no cap.
-- `SELF_ONLY=1`: hidden safety switch for trying the app on your own accounts. Slack and Gmail clients are wrapped
+- `SELF_ONLY=<name>[,<name>…]` (or `1` for every account): hidden safety switch for trying the app on your own accounts,
+  per sign-in account. Slack and Gmail clients are wrapped
   (`app/live/guard.py`) so only sends to the connected owner go out: Slack only into the owner's own DM, email only to
   the owner's address, calendar events only without attendees, any other write refused. Refused sends are recorded
-  on the outbox row as `withheld` and the card finishes normally. The server logs `SELF_ONLY is on` at start.
+  on the outbox row as `withheld` and the card finishes normally. The server logs `SELF_ONLY is on for <name>` when that account's app starts.
 - `PUSH=off`: no Web Push. Otherwise VAPID keys are created in `data/vapid`.
 - `SLACK_SIGNING_SECRET`: checks signatures on `/slack/events`.
 - `LLM=claude`: frame, route and voice go to the real model through `claude -p` (`app/claude_cli.py`), the same call

@@ -35,6 +35,7 @@ class Engine:
         self.gmail_every_s = gmail_every_s     # production polls Gmail every 30 s, not every tick
         self._gmail_at = 0.0
         self.inbox = None                      # production: a queue of Slack event payloads (see LiveApp)
+        self.event_ok = None                   # production: is this queued event this account's? (LiveApp.sees_event)
         self.pipeline = Pipeline(db, conn, llm, push, jit=jit)
         self.actions = Actions(db, conn, llm, push, clock)
         self.lock = threading.RLock()
@@ -71,7 +72,10 @@ class Engine:
                         n += 1
             self.db.put('slack_events_after', until)
         while self.inbox:
-            if ingest.slack_event(self.db, self.conn, self.inbox.popleft()):
+            p = self.inbox.popleft()
+            if self.event_ok and not self.event_ok(p):
+                continue
+            if ingest.slack_event(self.db, self.conn, p):
                 n += 1
         if not self.gmail_every_s or time.monotonic() >= self._gmail_at:
             self._gmail_at = time.monotonic() + self.gmail_every_s

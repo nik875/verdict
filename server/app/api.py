@@ -6,6 +6,7 @@
 - **live** (the default; production): real Slack and Google through the accounts Chris connects, the real clock, a
   SQLite file, the sign-in page (app/auth.py: AUTH_USERS_FILE and SESSION_SECRET, or every request gets 503) and the
   setup sequence on first sign-in (app/live/routes.py). The page is the plain full-screen PWA; there is no /api/sim.
+  Every sign-in account has its own app and database (app/live/tenants.py): a request only ever reaches its own.
 
 create_app(sim) (the tests) is dev mode on that SimApp, without sign-in.
 """
@@ -14,6 +15,7 @@ from __future__ import annotations
 import datetime as D
 import hashlib
 import hmac
+import contextvars
 import json
 import os
 import threading
@@ -44,6 +46,25 @@ def dev_mode() -> bool:
 PWA_DIR = Path(__file__).resolve().parents[2] / 'decision-cards'
 DATA_DIR = Path(__file__).resolve().parents[1] / 'data'
 TICK_S = 1.0
+# the signed-in account of the request being served (set by `WhoMiddleware`), which picks its app in live mode
+CURRENT_USER: contextvars.ContextVar[str | None] = contextvars.ContextVar('verdict_user', default=None)
+
+
+class WhoMiddleware:
+    """Records the session's account for the request. Sits inside the session and sign-in middleware."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope['type'] != 'http':
+            return await self.app(scope, receive, send)
+        user = (scope.get('session') or {}).get('user') if 'session' in scope else None
+        token = CURRENT_USER.set(user or 'local')
+        try:
+            await self.app(scope, receive, send)
+        finally:
+            CURRENT_USER.reset(token)
 
 
 class Decide(BaseModel):
@@ -92,21 +113,45 @@ def create_app(sim=None, ticker: bool = True, signing_secret: str | None = None,
     mode = mode or ('live' if isinstance(sim, LiveApp) else 'dev' if sim is not None or dev_mode() else 'live')
     assert mode in MODES, mode
     dev = mode == 'dev'
-    state = {'sim': sim, 'stop': threading.Event(), 'ctl': None}
+    state = {'sim': sim, 'stop': threading.Event(), 'ctl': None, 'tenants': None}
     env_start = parse(os.environ['SIM_START']) if os.environ.get('SIM_START') else sim_start_default()
 
+    def T():
+        """Live mode: every sign-in account's app (app/live/tenants.py)."""
+        if state['tenants'] is None:
+            from .live.tenants import Single, Tenants
+            if sim is not None:
+                state['tenants'] = Single(sim)
+            else:
+                sender = None
+                if os.environ.get('PUSH', 'on') != 'off':
+                    from .push import WebPushSender
+                    sender = WebPushSender(str(DATA_DIR / 'vapid'))
+                from .claude_cli import ClaudeCLI
+                from .stubs.llm_stub import StubLLM
+                from .live.app import Config
+                llm = StubLLM() if os.environ.get('LLM', 'claude') == 'stub' else ClaudeCLI()
+                config = Config()
+                jit = int(os.environ.get('JIT_BUFFER', '3')) or None
+                DATA_DIR.mkdir(parents=True, exist_ok=True)
+                if auth and os.environ.get('AUTH_USERS_FILE'):
+                    from .auth import Users
+                    known = Users(os.environ['AUTH_USERS_FILE']).__contains__
+                else:
+                    known = lambda u: u == 'local'   # AUTH=off: one local account   # noqa: E731
+                state['tenants'] = Tenants(
+                    str(DATA_DIR), lambda user, db, d: LiveApp(db, d, llm, push_sender=sender, jit=jit, config=config,
+                                                               user=user),
+                    known, legacy_owner=os.environ.get('LEGACY_DB_OWNER') or None)
+                state['tenants'].load_existing()
+        return state['tenants']
+
     def S() -> SimApp:
-        if state['sim'] is None and not dev:
-            sender = None
-            if os.environ.get('PUSH', 'on') != 'off':
-                from .push import WebPushSender
-                sender = WebPushSender(str(DATA_DIR / 'vapid'))
-            from .claude_cli import ClaudeCLI
-            from .stubs.llm_stub import StubLLM
-            llm = StubLLM() if os.environ.get('LLM', 'claude') == 'stub' else ClaudeCLI()
-            DATA_DIR.mkdir(parents=True, exist_ok=True)
-            state['sim'] = LiveApp(os.environ.get('DB_PATH') or str(DATA_DIR / 'verdict.db'), str(DATA_DIR), llm,
-                                   push_sender=sender, jit=int(os.environ.get('JIT_BUFFER', '3')) or None)
+        if not dev:
+            a = T().get(CURRENT_USER.get())
+            if a is None:
+                raise HTTPException(401, 'signed out')
+            return a
         if state['sim'] is None:
             sender = None
             if os.environ.get('PUSH', 'on') != 'off':
@@ -138,12 +183,22 @@ def create_app(sim=None, ticker: bool = True, signing_secret: str | None = None,
         extra = a.db.one("SELECT (SELECT COUNT(*) FROM decisions) d, (SELECT COUNT(*) FROM outbox WHERE status='done') o")
         return f"{id(a)}|{iso(a.clock.now())}|{json.dumps(rows)}|{extra['d']}|{extra['o']}"
 
+    def tick_all():
+        for a in T().all():
+            try:
+                with a.engine.lock:
+                    a.engine.tick()
+            except Exception as e:   # noqa: BLE001 - one account's failure mustn't stop the others
+                print(f"tick failed ({getattr(a, 'user', None)}):", repr(e), flush=True)
+
     def loop():
         from .llm_cache import CachedLLM
         last = None
         while True:
             try:
-                if not (state['ctl'] and state['ctl'].busy):   # a control is stepping the clock itself
+                if not dev:
+                    tick_all()
+                elif not (state['ctl'] and state['ctl'].busy):   # a control is stepping the clock itself
                     a = S()
                     with a.engine.lock:
                         a.engine.tick()
@@ -160,9 +215,12 @@ def create_app(sim=None, ticker: bool = True, signing_secret: str | None = None,
 
     @asynccontextmanager
     async def lifespan(_):
-        S()   # build and install now; with the ticker, the first tick (and any model call) runs off the startup path
+        # build and install now; with the ticker, the first tick (and any model call) runs off the startup path
+        T() if not dev else S()
         if ticker:
             threading.Thread(target=loop, daemon=True).start()
+        elif not dev:
+            tick_all()
         else:
             S().engine.tick()
         yield
@@ -172,12 +230,15 @@ def create_app(sim=None, ticker: bool = True, signing_secret: str | None = None,
     api.state.sim = S   # the live SimApp (replaced when the panel reinstalls), for tests
     api.state.ctl = C   # the simulation controls, for tests
     api.state.mode = mode
+    api.state.tenants = T
+    if not dev:
+        api.add_middleware(WhoMiddleware)   # added first, so it runs inside the session and sign-in middleware
     if auth:
         from .auth import install
         install(api)
     if not dev:
         from .live.routes import install_live
-        install_live(api, S)
+        install_live(api, S, lambda user: T().get(user))
     else:
         @api.get('/api/setup')
         def setup_dev():
@@ -394,10 +455,13 @@ def create_app(sim=None, ticker: bool = True, signing_secret: str | None = None,
         payload = json.loads(raw or b'{}')
         if payload.get('type') == 'url_verification':
             return {'challenge': payload.get('challenge')}
-        s = S()
-        if s.engine.inbox is not None:   # live: answer Slack within its 3 seconds; the next tick stores it
-            s.engine.inbox.append(payload)
+        if not dev:
+            # answer Slack within its 3 seconds; each account with this workspace connected checks on its next tick
+            # that the conversation is its own before storing anything
+            for a in T().for_team(payload.get('team_id')):
+                a.engine.inbox.append(payload)
             return JSONResponse({'ok': True})
+        s = S()
         with s.engine.lock:
             ingest.slack_event(s.db, s.conn, payload)
         return JSONResponse({'ok': True})

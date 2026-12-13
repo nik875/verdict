@@ -6,8 +6,9 @@
 - `POST /api/account/disconnect {key}`: the account panel's Disconnect (google | slack:<team_id>).
 - `GET /auth/google/start`, `/auth/slack/start[?another=1]`: redirect to the provider's approval screen.
 - `GET /auth/{google,slack}/callback`: trade the code for a token, connect the source (its backfill starts at once),
-  and return to the app. The OAuth `state` is one-time, expires in 15 minutes, and records which account started it,
-  so the approval lands on that account whichever browser finishes it.
+  and return to the app. The OAuth `state` is one-time, expires in 15 minutes, and names the account that started it
+  (`<account>.<random>`, kept in that account's database), so the approval lands on that account's app whichever
+  browser finishes it, and never on another account's.
 
 All of these sit behind the sign-in gate.
 """
@@ -44,26 +45,32 @@ def user_of(request: Request) -> str:
     return (request.scope.get('session') or {}).get('user') or 'local'
 
 
-def install_live(api: FastAPI, get_app) -> None:
+def install_live(api: FastAPI, get_app, app_for=None) -> None:
+    """`get_app()`: the signed-in account's app. `app_for(user)`: any account's app, or None (default: get_app's)."""
+    app_for = app_for or (lambda user: get_app())
+
     def redirect_uri(request: Request, provider: str) -> str:
         base = get_app().config.public_url or str(request.base_url).rstrip('/')
         return f'{base}/auth/{provider}/callback'
 
     def new_state(request: Request, provider: str) -> str:
-        s = secrets.token_urlsafe(24)
-        db = get_app().db
-        db.put(f'oauth:{s}', {'user': user_of(request), 'provider': provider, 'exp': time.time() + STATE_TTL_S})
+        user = user_of(request)
+        s = f'{user}.{secrets.token_urlsafe(24)}'
+        get_app().db.put(f'oauth:{s}', {'user': user, 'provider': provider, 'exp': time.time() + STATE_TTL_S})
         return s
 
-    def take_state(state: str | None, provider: str) -> dict | None:
-        if not state:
+    def take_state(state: str | None, provider: str):
+        """The app of the account that started this approval, or None if the state isn't a live one of its."""
+        if not state or '.' not in state:
             return None
-        db = get_app().db
-        rec = db.get(f'oauth:{state}')
-        db.x('DELETE FROM kv WHERE key=?', (f'oauth:{state}',))
+        a = app_for(state.rsplit('.', 1)[0])
+        if a is None:
+            return None
+        rec = a.db.get(f'oauth:{state}')
+        a.db.x('DELETE FROM kv WHERE key=?', (f'oauth:{state}',))
         if not rec or rec['provider'] != provider or rec['exp'] < time.time():
             return None
-        return rec
+        return a
 
     def back(error: str | None = None, connected: str | None = None) -> RedirectResponse:
         if error:
@@ -111,9 +118,9 @@ def install_live(api: FastAPI, get_app) -> None:
                         error: str | None = None):
         if error:
             return back('Google wasn’t connected' if error == 'access_denied' else f'Google: {error}')
-        if not take_state(state, 'google') or not code:
+        a = take_state(state, 'google')
+        if not a or not code:
             return back('That Google approval expired. Try again.')
-        a = get_app()
         tok = google_http.exchange_code(code, a.config.google_id, a.config.google_secret,
                                         redirect_uri(request, 'google'))
         if not tok.get('refresh_token'):
@@ -144,9 +151,9 @@ def install_live(api: FastAPI, get_app) -> None:
                        error: str | None = None):
         if error:
             return back('Slack wasn’t connected' if error == 'access_denied' else f'Slack: {error}')
-        if not take_state(state, 'slack') or not code:
+        a = take_state(state, 'slack')
+        if not a or not code:
             return back('That Slack approval expired. Try again.')
-        a = get_app()
         r = oauth_access(code, a.config.slack_id, a.config.slack_secret, redirect_uri(request, 'slack'))
         user = r.get('authed_user') or {}
         if not r.get('ok') or not user.get('access_token'):

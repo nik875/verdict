@@ -7,8 +7,11 @@ Also keeps small caches the pipeline needs: workspace identity (auth.test), user
 from __future__ import annotations
 
 import re
+import time
 
 from .identity import CHRIS_EMAIL
+
+MEMBER_TTL_S = 300
 
 
 class SlackAccount:
@@ -24,6 +27,7 @@ class SlackAccount:
         self.domain = re.sub(r'^https://([^.]+)\.slack\.com/?$', r'\1', a['url'])
         self.users: dict[str, str] = {}
         self.channels: dict[str, dict] = {}
+        self.members: dict[str, tuple[bool, float]] = {}
         self.refresh()
 
     def refresh(self):
@@ -31,6 +35,25 @@ class SlackAccount:
         self.users = {u['id']: u.get('real_name') or u['name'] for u in r.get('members', []) if not u.get('deleted')}
         r = self.client.call('conversations.list', types='im,mpim,public_channel,private_channel')
         self.channels = {c['id']: c for c in r.get('channels', [])}
+        now = time.monotonic()
+        self.members = {cid: (self._is_member(c), now) for cid, c in self.channels.items()}
+
+    @staticmethod
+    def _is_member(c: dict) -> bool:
+        # a DM or group DM is listed (or found) only for its participants; a channel says whether we're in it
+        return bool(c.get('is_im') or c.get('is_mpim') or c.get('is_member'))
+
+    def member_of(self, cid: str) -> bool:
+        """Is this account in the conversation? From conversations.list, then conversations.info, kept 5 minutes."""
+        hit = self.members.get(cid)
+        if hit and time.monotonic() - hit[1] < MEMBER_TTL_S:
+            return hit[0]
+        r = self.client.call('conversations.info', channel=cid)
+        yes = bool(r.get('ok')) and self._is_member(r['channel'])
+        if r.get('ok'):
+            self.channels[cid] = r['channel']
+        self.members[cid] = (yes, time.monotonic())
+        return yes
 
     def user_name(self, uid: str) -> str:
         if uid not in self.users:

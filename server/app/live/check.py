@@ -113,7 +113,11 @@ def run(env=os.environ, http: httpx.Client | None = None, out=print) -> bool:
         line('warn', 'SLACK_TEAMS', '"Connect another workspace" won\'t preselect MAIP (set <EquiStamp id>,<MAIP id>)')
 
     line('ok' if env.get('TOKEN_KEY') else 'warn', 'TOKEN_KEY',
-         'set' if env.get('TOKEN_KEY') else 'not set: a key is generated into server/data/token.key')
+         'set' if env.get('TOKEN_KEY') else 'not set: a key is generated into each account\'s data/users/<name>/token.key')
+    so = (env.get('SELF_ONLY') or '').strip()
+    if so and so.lower() not in ('0', 'false', 'no', 'off'):
+        line('warn', 'SELF_ONLY', 'every account sends only to itself' if so.lower() in ('1', 'true', 'yes', 'on')
+             else f'{so}: these accounts send only to themselves; every other account sends for real')
 
     if env.get('LLM', 'claude') == 'stub':
         line('warn', 'LLM', 'stub model: cards are placeholders, not written by Claude')

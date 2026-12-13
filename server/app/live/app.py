@@ -35,8 +35,15 @@ class Config:
         # the workspaces Chris should connect, in order (EquiStamp, MAIP); preselected on "Connect another workspace"
         self.slack_teams = [t.strip() for t in (env.get('SLACK_TEAMS') or '').split(',') if t.strip()]
         self.google_login_hint = env.get('GOOGLE_LOGIN_HINT') or None
-        # hidden safety switch: nothing is sent to anyone but the connected accounts' owner (live/guard.py)
-        self.self_only = (env.get('SELF_ONLY') or '').strip().lower() in ('1', 'true', 'yes', 'on')
+        # hidden safety switch: nothing is sent to anyone but the connected accounts' owner (live/guard.py).
+        # 1/true/yes/on: every sign-in account; otherwise a comma-separated list of the accounts it applies to.
+        v = (env.get('SELF_ONLY') or '').strip()
+        self.self_only = v.lower() in ('1', 'true', 'yes', 'on')
+        self.self_only_users = set() if self.self_only or v.lower() in ('', '0', 'false', 'no', 'off') else \
+            {u.strip() for u in v.split(',') if u.strip()}
+
+    def self_only_for(self, user: str | None) -> bool:
+        return self.self_only or (user is not None and user in self.self_only_users)
 
     @property
     def google_ready(self) -> bool:
@@ -50,8 +57,10 @@ class Config:
 class LiveApp:
     def __init__(self, db_path: str, data_dir: str, llm, push_sender=None, jit: int | None = 3,
                  config: Config | None = None, slack_factory=SlackHTTP, google_factory=GoogleHTTP,
-                 background: bool = True):
+                 background: bool = True, user: str | None = None):
         self.config = config or Config()
+        self.user = user
+        self.self_only = self.config.self_only_for(user)
         self.clock = RealClock()
         self.db = DB(db_path)
         self.vault = Vault(self.db, load_key(data_dir))
@@ -60,11 +69,13 @@ class LiveApp:
         self.push = Push(self.db, push_sender or RecordingSender(), self.clock)
         self.engine = Engine(self.db, self.conn, self.llm, self.push, self.clock, jit=jit, gmail_every_s=30)
         self.engine.inbox = collections.deque()
+        self.engine.event_ok = self.sees_event
         self.actions = self.engine.actions
         self.slack_factory, self.google_factory = slack_factory, google_factory
         self.background = background
-        if self.config.self_only:
-            print('SELF_ONLY is on: sends to anyone but the owner are withheld', file=sys.stderr, flush=True)
+        if self.self_only:
+            print(f"SELF_ONLY is on{' for ' + user if user else ''}: sends to anyone but the owner are withheld",
+                  file=sys.stderr, flush=True)
         for a in self.vault.list():
             try:
                 self._attach(a['key'], self.vault.secret(a['key']) or {})
@@ -76,6 +87,15 @@ class LiveApp:
     def google(self):
         return self.conn.google
 
+    def sees_event(self, payload: dict) -> bool:
+        """A Slack event is this account's only if its own token is in that conversation: when two accounts connect the
+        same workspace, Slack delivers each event once, and it is offered to both."""
+        if payload.get('type') != 'event_callback':
+            return True
+        sa = self.conn.slack_by_team(payload.get('team_id'))
+        ch = (payload.get('event') or {}).get('channel')
+        return bool(sa and ch and sa.member_of(ch))
+
     # ---- connecting -------------------------------------------------------------------------------------------------
     def _attach(self, key: str, secret: dict):
         if key == 'google':
@@ -83,13 +103,13 @@ class LiveApp:
             prof = g.gmail_profile()
             if 'emailAddress' not in prof:
                 raise RuntimeError(prof.get('error', {}).get('message', 'Gmail profile unavailable'))
-            if self.config.self_only:
+            if self.self_only:
                 g = SelfOnlyGoogle(g)
             with self.engine.lock:
                 self.conn.set_google(g, prof['emailAddress'])
             return 'email:' + prof['emailAddress'], prof['emailAddress']
         client = self.slack_factory(secret['token'])
-        if self.config.self_only:
+        if self.self_only:
             client = SelfOnlySlack(client)
         with self.engine.lock:
             sa = self.conn.add_slack(key, client)
