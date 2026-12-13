@@ -104,7 +104,9 @@ to Home Screen, notifications.
 ## How sending works here (`SLACK_SEND`)
 
 The installer writes `SLACK_SEND=bot`. There are two modes, and the Slack app must be made for the one in use (step 2's
-`slack-manifest ... bot` or `... user`); after changing it, reconnect Slack so the token gets the new scopes.
+`slack-manifest ... bot` or `... user`). The setting alone decides who posts: in user mode a bot token kept from
+an earlier bot-mode connection is never used. If the connection's grant is the other mode's (a read-only user
+token in user mode, or no bot in bot mode), the Slack account in setup says so and Reconnect fixes it.
 
 - **`bot`** (the installer's default): the user's own token only reads, so it can't post or change anything.
   - A reply in a **public channel** (or a thread in one) is posted by the Verdict bot, as "*Name:* text".
@@ -112,7 +114,7 @@ The installer writes `SLACK_SEND=bot`. There are two modes, and the Slack app mu
   - A reply in **any other DM, a group DM or a private channel** can't come from the bot, which isn't in those: after
     the swipe the app shows "Send this in Slack", and one tap copies the text and opens that conversation in Slack.
     This is the mode working as designed, not a fault, and it is the hand-off that most private conversations get.
-- **`user`** (`verdict set SLACK_SEND=user`, then reconnect Slack): the user's token reads and sends
+- **`user`** (`verdict set SLACK_SEND=user`, then Reconnect if setup asks): the user's token reads and sends
   (`chat:write`, `im:write`, ...), so every reply, DMs and private channels included, is posted as the user
   themselves, with no bot and no hand-off anywhere. Use this when replies in private conversations should go out from
   the app. The trade-off is that the token Verdict holds can post as the user.

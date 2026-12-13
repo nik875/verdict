@@ -113,14 +113,30 @@ class LiveApp:
                 self.conn.set_google(g, prof['emailAddress'])
             return 'email:' + prof['emailAddress'], prof['emailAddress']
         client = self.slack_factory(secret['token'])
-        bot = self.slack_factory(secret['bot_token']) if secret.get('bot_token') else None
+        # SLACK_SEND decides who posts, not which tokens happen to be stored: a bot token kept from an earlier bot-mode
+        # connection is never attached in user mode, so everything goes out as Chris (no prefix, no hand-off)
+        bot_mode = self.config.slack_send == 'bot'
+        bot = self.slack_factory(secret['bot_token']) if bot_mode and secret.get('bot_token') else None
         if self.self_only:
             client = SelfOnlySlack(client)
             bot = SelfOnlySlack(bot) if bot else None
         with self.engine.lock:
             sa = self.conn.add_slack(key, client)
             sa.bot = bot
+        self.vault.mark_error(key, self.mode_mismatch(secret))
         return key, sa.team
+
+    def mode_mismatch(self, secret: dict) -> str | None:
+        """Why this Slack connection can't send the way SLACK_SEND says, or None. Shown on the account in setup, where
+        Reconnect fixes it: the mode was changed after the connection was made, and its grant is the old mode's."""
+        if self.config.slack_send == 'bot':
+            if not secret.get('bot_token'):
+                return 'Sending is set to the Verdict bot, but this connection has no bot. Reconnect Slack.'
+            return None
+        scope = secret.get('scope')   # the user token's granted scopes (connections made before this aren't known)
+        if scope is not None and 'chat:write' not in scope.split(','):
+            return 'Sending is set to post as you, but this connection can only read. Reconnect Slack.'
+        return None
 
     def connect_google(self, refresh_token: str) -> str:
         """Store the token, attach the client, start the backfill. Returns the Gmail address."""
@@ -129,11 +145,16 @@ class LiveApp:
         self.start_backfill('google', account)
         return email
 
-    def connect_slack(self, team_id: str, token: str, user_id: str | None = None, bot_token: str | None = None) -> str:
+    def connect_slack(self, team_id: str, token: str, user_id: str | None = None, bot_token: str | None = None,
+                      scope: str | None = None) -> str:
+        """scope: the user token's granted scopes (authed_user.scope), kept so a later SLACK_SEND change can tell
+        whether this grant can still send."""
         key = f'slack:{team_id}'
-        secret = {'token': token, 'user_id': user_id, **({'bot_token': bot_token} if bot_token else {})}
+        secret = {'token': token, 'user_id': user_id, **({'bot_token': bot_token} if bot_token else {}),
+                  **({'scope': scope} if scope is not None else {})}
         _, team = self._attach(key, secret)
         self.vault.put(key, 'slack', team, secret, iso(self.clock.now()))
+        self.vault.mark_error(key, self.mode_mismatch(secret))   # put clears the error; a mismatch still shows
         self.start_backfill(key, key)
         return team
 

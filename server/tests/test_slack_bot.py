@@ -129,6 +129,42 @@ def test_bot_token_is_kept_and_reattached(tmp_path, monkeypatch):
     assert b.conn.slack['slack:T1'].bot.token == 'xoxb-1'
 
 
+def reopen(tmp_path, send):
+    """The same install restarted with another SLACK_SEND (what `verdict set SLACK_SEND=...` does)."""
+    return LiveApp(str(tmp_path / 'v.db'), str(tmp_path), StubLLM(), config=Config({'SLACK_SEND': send}),
+                   slack_factory=Slack, background=False, jit=None)
+
+
+@pytest.mark.parametrize('send', ['user', ''])
+def test_user_mode_never_uses_a_stored_bot(tmp_path, monkeypatch, send):
+    """The (mode, token) pair: an install connected in bot mode keeps its bot token, and switching to user mode must
+    still send as Chris: no bot, no *Name:* prefix, no hand-off."""
+    make(tmp_path, monkeypatch)
+    b = reopen(tmp_path, send)
+    sa = b.conn.slack['slack:T1']
+    assert sa.bot is None and sa.handoff_url({'channel': 'DANN'}) is None and sa.handoff_url({'channel': 'CSECRET'}) is None
+    r = execute(b, {'type': 'slack', 'account': 'slack:T1', 'channel': 'DANN'})
+    assert r['status'] == 'sent' and Slack.made['xoxb-1'].sent == []
+    (method, p), = Slack.made['xoxp-1'].sent
+    assert method == 'chat.postMessage' and p['channel'] == 'DANN' and p['text'].startswith('Friday works.')
+    reopen(tmp_path, 'bot')   # and back: the kept bot token is attached again, no reconnect needed
+    assert Slack.made['xoxb-1'] and reopen(tmp_path, 'bot').conn.slack['slack:T1'].bot.token == 'xoxb-1'
+
+
+def test_a_grant_from_the_other_mode_asks_for_a_reconnect(tmp_path, monkeypatch):
+    monkeypatch.setenv('TOKEN_KEY', Fernet.generate_key().decode())
+    a = reopen(tmp_path, 'bot')
+    a.connect_slack('T1', 'xoxp-1', ME, 'xoxb-1', scope=','.join(SLACK_READ_SCOPES))
+    assert a.vault.list()[0]['error'] is None                      # bot mode, bot present: fine
+    err = reopen(tmp_path, 'user').vault.list()[0]['error']        # user mode on a read-only grant
+    assert err and 'can only read' in err and 'Reconnect' in err
+    b = reopen(tmp_path, 'user')
+    b.connect_slack('T1', 'xoxp-2', ME, None, scope=','.join(SLACK_USER_SCOPES))
+    assert b.vault.list()[0]['error'] is None                      # reconnected in user mode: fine
+    err = reopen(tmp_path, 'bot').vault.list()[0]['error']         # bot mode with no bot token
+    assert err and 'no bot' in err
+
+
 def test_self_only_wraps_the_bot_too(tmp_path, monkeypatch):
     a = make(tmp_path, monkeypatch, env={'SELF_ONLY': '1'})
     r = execute(a, {'type': 'slack', 'account': 'slack:T1', 'channel': 'CGEN'})

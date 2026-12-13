@@ -200,4 +200,4 @@ def install_live(api: FastAPI, get_app, app_for=None) -> None:
         bot = r.get('access_token') if r.get('token_type') == 'bot' else None
         if a.config.slack_send == 'bot' and not bot:
             return back('Slack: the Verdict bot wasn’t added. Try again.')
-        return back(connected=f"slack:{a.connect_slack(r['team']['id'], user['access_token'], user.get('id'), bot)}")
+        return back(connected=f"slack:{a.connect_slack(r['team']['id'], user['access_token'], user.get('id'), bot, user.get('scope'))}")
