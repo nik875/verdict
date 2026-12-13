@@ -41,3 +41,4 @@ interview*
 
 # OpenAI key, never commit
 OPENAI_API_KEY.txt
+*secrets*.txt
