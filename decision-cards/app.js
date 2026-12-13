@@ -1694,15 +1694,13 @@ const TUT_CARD = {
 const ARROW = d => `<svg class="coach-arrow ${d}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d === 'left' ? 'M19 12H5M11 6l-6 6 6 6' : 'M5 12h14M13 6l6 6-6 6'}"/></svg>`;
 const TUT_STEPS = 4;   // accept, back, decline, send
 let coachEl = null;
-// The coach floats over the card: a glass pill (progress dots, the instruction, an arrow) and a blue touch point
-// that acts the swipe out twice per step. Both hide while a finger is on the card.
+// The coach floats over the card: a glass pill (progress dots, the instruction, an arrow). No swipe animation.
 function tutHint(text, dir, n = 0) {
   if (!coachEl) return;
   if (!text) { coachEl.classList.remove('on'); return; }
   const dots = Array.from({ length: TUT_STEPS }, (_, k) => `<i class="${k < n ? 'done' : k === n ? 'now' : ''}"></i>`).join('');
   coachEl.className = `coach on go-${dir}`;
   coachEl.innerHTML = `
-    <div class="ghost"><span class="ghost-trail"></span><span class="ghost-dot"></span></div>
     <div class="coach-pill"><div class="coach-dots">${dots}</div>
       <div class="coach-line">${dir === 'left' ? ARROW('left') : ''}<span>${text}</span>${dir === 'right' ? ARROW('right') : ''}</div></div>`;
   announce(text);
@@ -1719,21 +1717,6 @@ function tutStep(c) {
   c.tut.n = n; c.tut.dir = dir;
   if (!first) buzz(10);
   tutHint(text, dir, n);
-  tutPeek(c);
-}
-// once the hint is up and nothing is happening, the card leans the way to swipe
-async function tutPeek(c) {
-  const n = c.tut.n;
-  await wait(2200);
-  if (REDUCED || c.tut.n !== n || c.busy || c.dragging || S.locked || !c.slot.isConnected) return;
-  const sgn = c.tut.dir === 'right' ? 1 : -1, base = sideRy(c.side, c);
-  c.busy = true; c.teaching = true;
-  const throwing = intent(c, c.tut.dir) === 'throw';
-  const steps = throwing
-    ? [{ ry: base, wrap: [sgn * 16, 0, sgn * 1.5, 1], ms: 460, ease: 'inOut' }, { ry: base, wrap: [0, 0, 0, 1], ms: 520, ease: 'inOut' }]
-    : [{ ry: base + sgn * 12, wrap: [sgn * 6, 0, 0, 1], ms: 460, ease: 'inOut' }, { ry: base, wrap: [0, 0, 0, 1], ms: 520, ease: 'inOut' }];
-  for (const st of steps) { if (!c.teaching) return; await animate(c, st); }
-  if (c.teaching) { c.teaching = false; c.busy = false; }
 }
 function tutNudge() {
   const pill = coachEl?.querySelector('.coach-pill');
@@ -1794,9 +1777,6 @@ window.runTutorial = async function runTutorial() {
   let skip;
   const skipped = new Promise(r => { skip = r; });
   $('.tut-skip', bar).onclick = () => skip('skip');
-  const touch = on => coachEl?.classList.toggle('touching', on);
-  const down = () => touch(true), up = () => touch(false);
-  app.addEventListener('pointerdown', down); addEventListener('pointerup', up); addEventListener('pointercancel', up);
   try {
     const go = await Promise.race([skipped, tutIntro()]);
     if (go === 'skip') return;
@@ -1816,7 +1796,6 @@ window.runTutorial = async function runTutorial() {
     bar.remove();
     await Promise.race([skipped, tutOutro()]);
   } finally {
-    app.removeEventListener('pointerdown', down); removeEventListener('pointerup', up); removeEventListener('pointercancel', up);
     bar.remove(); coachEl.remove(); coachEl = null;
     table.querySelectorAll('.slot:not(.deck-slot)').forEach(el => el.remove());
     app.querySelectorAll('.tut-intro').forEach(el => el.remove());
