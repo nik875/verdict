@@ -17,6 +17,10 @@
   --ease-out: cubic-bezier(.2, .8, .2, 1);
   --ease-back: cubic-bezier(.34, 1.4, .5, 1);
   --sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  /* Radix Colors v3, light scales (@radix-ui/colors red.css, green.css): steps 2-3 backgrounds, 6 borders,
+     9 solid, 11 text */
+  --red-2: #fff7f7; --red-3: #feebec; --red-6: #fdbdbe; --red-9: #e5484d; --red-11: #ce2c31;
+  --green-2: #f4fbf6; --green-3: #e6f6eb; --green-6: #adddc0; --green-9: #30a46c; --green-11: #218358;
 }
 
 * { box-sizing: border-box; }
@@ -575,3 +579,17 @@ button { font: inherit; color: inherit; }
 .sim { display: flex; gap: 6px; margin-top: 18px; flex-wrap: wrap; }
 .sim button { border: 1px solid rgba(251,247,238,.2); background: transparent; color: var(--ivory); border-radius: 8px; padding: 5px 10px; font-size: 12.5px; cursor: pointer; }
 .sim button:disabled { opacity: .4; }
+
+/* ---------- Option colours: the passive option (left) is red, the proactive one (right) green ---------- */
+.face.opt-left  { --opt-bg: var(--red-2);   --opt-tint: var(--red-3);   --opt-line: var(--red-6);   --opt-solid: var(--red-9);   --opt-text: var(--red-11); }
+.face.opt-right { --opt-bg: var(--green-2); --opt-tint: var(--green-3); --opt-line: var(--green-6); --opt-solid: var(--green-9); --opt-text: var(--green-11); }
+.face.opt-left, .face.opt-right { background: var(--opt-bg); }
+.face.opt-left::before, .face.opt-right::before {
+  content: ""; position: absolute; left: 0; right: 0; top: 0; height: 6px; background: var(--opt-solid); z-index: 2;
+}
+.opt-left .tag, .opt-right .tag {
+  color: var(--opt-text); background: var(--opt-tint); padding: 5px 10px; border-radius: 99px;
+}
+.opt-left .label, .opt-right .label { color: var(--opt-text); }
+.opt-left .label::after, .opt-right .label::after { background: var(--opt-line); }
+.opt-left .act, .opt-right .act { background: rgba(255,255,255,.6); box-shadow: inset 0 0 0 1px var(--opt-line); }

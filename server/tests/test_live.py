@@ -72,7 +72,7 @@ def live(tmp_path, monkeypatch):
 def test_modes(live):
     a, c = live
     page = c.get('/').text
-    assert '<html lang="en" data-mode="live">' in page and 'setup.js' in page
+    assert 'data-mode="live" data-build=' in page and 'setup.js' in page
     assert c.get('/api/sim').status_code == 404
     assert c.post('/api/sim', json={'advance': 60}).status_code in (404, 405)
     assert c.get('/api/setup').json()['mode'] == 'live'

@@ -107,3 +107,10 @@ def test_full_day_runs_clean(sim):
     assert decided > 0 and states['decided'] >= decided - states['open']
     assert not sim.db.one("SELECT 1 FROM outbox WHERE status='pending'")
     assert not sim.db.one("SELECT 1 FROM outbox WHERE status='failed'")
+
+
+def test_cut_off_email_previews_are_detected():
+    from app.stubs.history import is_cut_off
+    assert is_cut_off('Hi Chris, I wanted to reach out about booking an intro call. Here is the link')
+    assert is_cut_off('x' * 195 + '.')
+    assert not is_cut_off('Newly announced events addressing existential risk from AI.')

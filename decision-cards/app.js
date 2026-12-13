@@ -227,6 +227,8 @@ function setBack(c, side) {
   c.backSide = side;
   c.back.classList.remove('pattern', 'wild');
   c.back.classList.toggle('remind-face', side === 'remind');
+  c.back.classList.toggle('opt-left', side === 'left');
+  c.back.classList.toggle('opt-right', side === 'right');
   c.back.innerHTML = side === 'remind' ? remindHTML(c) : optionHTML(c.d, side);
   fitFace(c.back);
   c.frontUp = undefined; setCard(c, c.ry);
@@ -235,6 +237,8 @@ function setBack(c, side) {
 /* =========================================================
    Drag / swipe (pointer events: touch, pen and mouse)
    ========================================================= */
+const FLIP_DRIFT = 26; // px the card drifts toward the swipe mid-flip
+const FLIP_TILT = 2.5;  // and its tilt, in degrees
 const FLIP_PX = 80;    // past ~90° of turn commits a flip
 const TURN_PX = 160;   // drag distance for a full 180° turn
 const THROW_PX = 95;   // commit distance for a throw
@@ -333,8 +337,10 @@ function track(c, dx, dy) {
   } else {
     if (what === 'flip' && dx !== 0) setBack(c, dir);
     const base = sideRy(c.side, c);
-    // a flip only turns the card in place; it never moves until the flip is complete
-    setCard(c, base + Math.sign(dx) * clamp(Math.abs(dx) / TURN_PX, 0, 1) * 180);
+    // a flip turns the card and drifts it a little the way it's swiped, so the direction reads
+    const k = clamp(Math.abs(dx) / TURN_PX, 0, 1);
+    setWrap(c, Math.sign(dx) * FLIP_DRIFT * Math.sin(k * Math.PI), 0, Math.sign(dx) * FLIP_TILT * Math.sin(k * Math.PI));
+    setCard(c, base + Math.sign(dx) * k * 180);
     stamp(c, 0);
   }
 }
@@ -370,7 +376,15 @@ async function flip(c, to) {
   if (to !== 'front') setBack(c, to);
   const ry = sideRy(to);
   buzz(8);
-  await animate(c, { ry, ms: 600, lift: true });
+  // swiped flips (to an option, or back to the front) drift toward the swipe on the way over, then settle
+  const from = sideRy(c.side, c), dir = to === 'remind' || c.side === 'remind' ? 0 : Math.sign(ry - from);
+  if (dir && !REDUCED) {
+    const mid = from + (ry - from) / 2;
+    await animate(c, { ry: mid, wrap: [dir * FLIP_DRIFT, 0, dir * FLIP_TILT, 1], ms: 260, ease: 'inOut', lift: true });
+    await animate(c, { ry, ms: 380, ease: 'out' });
+  } else {
+    await animate(c, { ry, ms: 600, lift: true });
+  }
   c.side = to;
   c.busy = false;
   announce(to === 'front' ? c.d.title : to === 'remind' ? 'Remind me: ' + remindWhen(c.later) : `Option: ${c.d.options[to].title}. Swipe ${to} again to send.`);
@@ -1343,4 +1357,13 @@ $('#sim')?.addEventListener('click', async e => {
 if (DEV) { showSim(); setInterval(showSim, 15000); }
 navigator.serviceWorker?.addEventListener('message', e => { if (e.data?.type === 'open-card') refreshDeck(); });
 setInterval(refreshDeck, 10000);
+// a newer build on the server: reload between cards, so an open tab never runs old code against new cards
+setInterval(async () => {
+  if (S && S.locked) return;
+  try {
+    const r = await fetch('/api/build', { cache: 'no-store' });
+    const { build } = await r.json();
+    if (build && document.documentElement.dataset.build && build !== document.documentElement.dataset.build) location.reload();
+  } catch (_) {}
+}, 15000);
 (window.runSetup ? window.runSetup() : Promise.resolve()).catch(() => {}).then(start);   // production: setup first

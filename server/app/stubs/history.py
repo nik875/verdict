@@ -120,9 +120,18 @@ class Email:
     history_id: int       # position in arrival order, 1-based
 
 
+def is_cut_off(body: str) -> bool:
+    """The export keeps only Gmail's ~200-character preview of each email. A preview that runs to the limit, or stops
+    without ending a sentence, is missing the rest of the message."""
+    body = (body or '').rstrip()
+    return len(body) >= 180 or not body.endswith(('.', '!', '?', ')', '"', '\u201d'))
+
+
 @functools.lru_cache(maxsize=1)
 def emails() -> list:
-    rows = [m for m in load_messages() if m['source'] == 'email']
+    # cut-off previews are left out of the simulation: a card built from half a message misleads more than it helps
+    keep_cut = os.environ.get('SIM_CUT_OFF_EMAIL') == '1'   # the tests keep them: they exercise the email path
+    rows = [m for m in load_messages() if m['source'] == 'email' and (keep_cut or not is_cut_off(m['body']))]
     return [Email(m['id'], m['id'].removeprefix('gm:'), m['thread_id'], m['ts'], m['sender'], m['thread_title'] or '',
                   m['body'] or '', m['direction'] == 'out', i + 1) for i, m in enumerate(rows)]
 

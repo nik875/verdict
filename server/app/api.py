@@ -110,8 +110,9 @@ def create_app(sim=None, ticker: bool = True, signing_secret: str | None = None,
             from .claude_cli import from_env
             # paused: the simulation panel is the only thing that moves the clock (and so the only cause of model calls)
             from .llm_cache import CachedLLM
+            from .stubs.llm_stub import StubLLM
             cache = DATA_DIR / 'llm-cache.jsonl' if os.environ.get('LLM') == 'claude' else None
-            state['sim'] = SimApp(env_start, paused=True, push_sender=sender, llm=CachedLLM(from_env(), cache),
+            state['sim'] = SimApp(env_start, paused=True, push_sender=sender, llm=CachedLLM(from_env() or StubLLM(), cache),
                                   jit=int(os.environ.get('JIT_BUFFER', '3')) or None)
         return state['sim']
 
@@ -373,11 +374,20 @@ def create_app(sim=None, ticker: bool = True, signing_secret: str | None = None,
         return JSONResponse({'ok': True})
 
     # ---- the PWA -----------------------------------------------------------------------------------------------------
+    # a fingerprint of the PWA's files: an open page that sees it change reloads, so it never runs an old build
+    build = hashlib.sha256(b''.join(f.read_bytes() for f in sorted(PWA_DIR.rglob('*'))
+                                    if f.is_file() and f.suffix in ('.js', '.css', '.html'))).hexdigest()[:12]
+
+    @api.get('/api/build')
+    def get_build():
+        return JSONResponse({'build': build}, headers={'Cache-Control': 'no-store'})
+
     @api.get('/')
     @api.get('/index.html')
     def index():
         # the page learns its mode from <html data-mode>: dev draws the phone frame and the simulation controls
-        page = (PWA_DIR / 'index.html').read_text().replace('<html lang="en">', f'<html lang="en" data-mode="{mode}">', 1)
+        page = (PWA_DIR / 'index.html').read_text().replace(
+            '<html lang="en">', f'<html lang="en" data-mode="{mode}" data-build="{build}">', 1)
         return HTMLResponse(page, headers={'Cache-Control': 'no-cache'})
 
     api.mount('/', StaticFiles(directory=PWA_DIR), name='pwa')

@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+os.environ.setdefault('SIM_CUT_OFF_EMAIL', '1')   # the email tests need the export's (cut-off) emails
 
 from app.engine import SimApp  # noqa: E402
 from app.identity import assistant, roster  # noqa: E402
