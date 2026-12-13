@@ -101,12 +101,23 @@ Steps 3 to 5 are the user's, on their Mac.
 Then the user opens the address on their phone: the Cloudflare email code, then Verdict's sign-in, Connect Slack, Add
 to Home Screen, notifications.
 
-## How sending works here (`SLACK_SEND=bot`)
+## How sending works here (`SLACK_SEND`)
 
-- A reply in a **public channel** (or a thread in one) is posted by the Verdict bot, as "*Name:* text".
-- A reply in a **DM, group DM or private channel** can't come from a bot: after the swipe the app shows "Send this in
-  Slack", and one tap copies the text and opens that conversation in Slack.
-- Google is off (`GOOGLE=off`): no Gmail or Calendar.
+The installer writes `SLACK_SEND=bot`. There are two modes, and the Slack app must be made for the one in use (step 2's
+`slack-manifest ... bot` or `... user`); after changing it, reconnect Slack so the token gets the new scopes.
+
+- **`bot`** (the installer's default): the user's own token only reads, so it can't post or change anything.
+  - A reply in a **public channel** (or a thread in one) is posted by the Verdict bot, as "*Name:* text".
+  - A reply in the bot's **own DM** with the user is posted by the bot (`im:write`).
+  - A reply in **any other DM, a group DM or a private channel** can't come from the bot, which isn't in those: after
+    the swipe the app shows "Send this in Slack", and one tap copies the text and opens that conversation in Slack.
+    This is the mode working as designed, not a fault, and it is the hand-off that most private conversations get.
+- **`user`** (`verdict set SLACK_SEND=user`, then reconnect Slack): the user's token reads and sends
+  (`chat:write`, `im:write`, ...), so every reply, DMs and private channels included, is posted as the user
+  themselves, with no bot and no hand-off anywhere. Use this when replies in private conversations should go out from
+  the app. The trade-off is that the token Verdict holds can post as the user.
+
+Google is off (`GOOGLE=off`): no Gmail or Calendar, so no scheduling (see `verdict check`).
 
 ## What runs, and what doesn't
 

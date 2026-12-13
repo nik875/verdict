@@ -43,7 +43,10 @@ def slack_manifest(public_url: str, send: str = 'user') -> dict:
                      'org_deploy_enabled': False, 'socket_mode_enabled': False, 'token_rotation_enabled': False},
     }
     if scopes['bot']:
-        m['features'] = {'bot_user': {'display_name': 'Verdict', 'always_online': False}}
+        # the Messages tab, writable: the bot's own DM with Chris is a conversation he can type into
+        m['features'] = {'bot_user': {'display_name': 'Verdict', 'always_online': False},
+                         'app_home': {'home_tab_enabled': False, 'messages_tab_enabled': True,
+                                      'messages_tab_read_only_enabled': False}}
     return m
 
 

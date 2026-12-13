@@ -146,3 +146,20 @@ def test_google_off(tmp_path, monkeypatch):
     assert not c.google_ready and c.google_off
     a = make(tmp_path, monkeypatch, env={'GOOGLE': 'off'})
     assert a.connections()['google']['offered'] is False
+
+
+@pytest.mark.parametrize('mode', ['user', 'bot'])
+def test_each_mode_can_post_where_it_says(mode):
+    """The (mode, scope) pairs that sending depends on, so they can't drift: whichever token posts holds chat:write,
+    and the one that opens or posts in DMs holds im:write. The user token is read-only in bot mode."""
+    s = slack_scopes(mode)
+    m = slack_manifest('https://x.example', mode)
+    assert m['oauth_config']['scopes'] == {k: v for k, v in s.items() if v}
+    if mode == 'user':
+        assert {'chat:write', 'im:write', 'mpim:write', 'channels:write', 'groups:write'} <= set(s['user'])
+        assert s['bot'] == [] and 'features' not in m
+    else:
+        assert not any(x.endswith(':write') for x in s['user'])
+        assert {'chat:write', 'chat:write.public', 'im:write'} <= set(s['bot'])
+        home = m['features']['app_home']
+        assert home['messages_tab_enabled'] and not home['messages_tab_read_only_enabled']
