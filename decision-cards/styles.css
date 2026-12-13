@@ -156,7 +156,9 @@ button { font: inherit; color: inherit; }
 }
 .open-thread span { overflow: hidden; text-overflow: ellipsis; }
 .open-thread .out { width: 14px; height: 14px; flex: none; opacity: .55; }
-.open-thread:active { background: rgba(0,0,0,.05); }
+.open-thread:not(:disabled):active { background: rgba(0,0,0,.05); }
+.open-thread:disabled { cursor: default; opacity: .45; }
+.open-thread:disabled .out { display: none; }
 .open-thread:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 .title {
   font-family: var(--serif); font-weight: 600;

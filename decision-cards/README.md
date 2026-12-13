@@ -48,9 +48,10 @@ prints. HTTPS is needed for the mic, notifications and "Add to Home Screen".
   - **Adjusting:** day and length chips recompute the slot. Tapping the day view moves the block.
   - **Acknowledgement:** an optional "Let them know" message, off by default (APP-SPEC open question 6).
   - One tap on "Remind me Tue 2:30 PM" adds the `◆ Decide: …` block. Back, or any swipe, returns to the decision.
-- **Open thread** ("From <sender> via Slack ↗", under the top buttons) opens the message's permalink from the server,
-  or the platform's app on a phone when there is none. It changes nothing: no messages are marked read and the card
-  stays put.
+- **Open thread** ("From <sender> via Slack", under the top buttons) is **greyed out for now**: it shows the source but
+  does nothing. It will open the message's permalink from the server, or the platform's app on a phone when there is
+  none, and change nothing (no messages marked read, the card stays put). To switch it on, set `OPEN_THREAD_ON = true`
+  in `app.js`.
 - **Sending** goes to the server first. If a message still has a blank only Chris can fill (`[your time]`), a text
   box asks for it. If a recipient can't be reached, the card springs back with the reason. After a send, an **Undo**
   bar stays up for the server's undo window (5 s). Nothing leaves until that window closes.

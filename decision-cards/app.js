@@ -76,6 +76,8 @@ function patternHTML() { return ''; }
 const X_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>';
 const OUT_SVG = '<svg class="out" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 5h5v5M19 5l-8 8M17 14v4a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1h4"/></svg>';
 const BELL_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/></svg>';
+// Open thread is greyed out until it's built with the backend (APP-SPEC "Open thread"). Set true to enable it.
+const OPEN_THREAD_ON = false;
 function frontHTML(d) {
   return `${corners(d)}
     <div class="body">
@@ -83,7 +85,7 @@ function frontHTML(d) {
         <button class="ta ta-dismiss" type="button" aria-label="Dismiss: handle it yourself, messages stay unread">Dismiss</button>
         <button class="ta ta-remind" type="button" aria-label="Remind me later with a calendar block">${BELL_SVG}Remind me</button>
       </div>
-      <button class="source open-thread" type="button" aria-label="Open the thread: from ${esc(d.source.from)} via ${CH[d.source.ch].label}">${badge(d.source.ch)}<span>From <b>${esc(d.source.from)}</b> via ${CH[d.source.ch].label}${d.source.time ? ` · ${esc(d.source.time)}` : ''}</span>${OUT_SVG}</button>
+      <button class="source open-thread" type="button"${OPEN_THREAD_ON ? '' : ' disabled'} aria-label="${OPEN_THREAD_ON ? 'Open the thread: ' : 'Open thread, not available yet: '}from ${esc(d.source.from)} via ${CH[d.source.ch].label}">${badge(d.source.ch)}<span>From <b>${esc(d.source.from)}</b> via ${CH[d.source.ch].label}${d.source.time ? ` · ${esc(d.source.time)}` : ''}</span>${OUT_SVG}</button>
       <h2 class="title">${esc(d.title)}</h2>
       <p class="summary">${esc(d.summary)}</p>
       ${d.error ? `<p class="card-error">${esc(d.error)}. Swipe to try again.</p>` : ''}
@@ -764,7 +766,7 @@ async function dismissWild(dir, dy = 0) {
 // Open thread: hand off to the platform's own app. Read-only: nothing is marked read and the card stays put.
 // It uses the message permalink from the server (APP-SPEC "Open thread"); without one it opens the app.
 function openThread(c) {
-  if (!c || c.busy || c.dragging || c.side !== 'front') return;
+  if (!OPEN_THREAD_ON || !c || c.busy || c.dragging || c.side !== 'front') return;
   const ch = CH[c.d.source.ch], url = c.d.source.open_url;
   toast(`Opening ${ch.label}…`);
   if (url) window.open(url, '_blank', 'noopener');
