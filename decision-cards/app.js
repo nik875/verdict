@@ -589,6 +589,7 @@ function openMsg(c, i) {
   msgInput.value = draftOf(a);
   const r = c.slot.getBoundingClientRect(), ar = app.getBoundingClientRect();
   Object.assign(msgEl.style, { left: `${r.left - ar.left}px`, top: `${r.top - ar.top}px`, width: `${r.width}px`, height: `${r.height}px` });
+  composeEl.style.setProperty('--cw', `${r.width}px`);
   msgEl.classList.add('on');
   app.classList.add('composing');
   c.slot.classList.add('composing');
@@ -661,6 +662,7 @@ function placeCompose(c) {
   // sit exactly over the card
   const r = c.slot.getBoundingClientRect(), a = app.getBoundingClientRect();
   Object.assign(composeEl.style, { left: `${r.left - a.left}px`, top: `${r.top - a.top}px`, width: `${r.width}px`, height: `${r.height}px` });
+  composeEl.style.setProperty('--cw', `${r.width}px`);
   composeEl.classList.add('on');
   app.classList.add('composing');
   c.slot.classList.add('composing');

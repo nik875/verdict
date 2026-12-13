@@ -404,7 +404,8 @@ button { font: inherit; color: inherit; }
   position: absolute; z-index: 32; border-radius: 20px;
   background: var(--ivory); color: var(--ink);
   container-type: inline-size;
-  padding: max(24px, 7cqw) max(24px, 7.4cqw);
+  /* cqw can't see this element's own container (it would use the app's width), so --cw carries the card width */
+  padding: max(24px, calc(var(--cw, 366px) * .07)) max(24px, calc(var(--cw, 366px) * .074));
   display: flex; flex-direction: column;
   opacity: 0; pointer-events: none;
   transition: opacity .2s;
