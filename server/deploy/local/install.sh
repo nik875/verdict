@@ -7,6 +7,7 @@
 # Run it again to update, or to change a setting. Everything is in one folder ($VERDICT_HOME):
 #   app/            the code (a release of the public repo; replaced on update, the previous one kept as app.prev)
 #   venv/ bin/      Python, cloudflared and the `verdict` command
+#   models/         the on-device speech model (TRANSCRIBE=local)
 #   data/           the accounts' databases, the token key, push keys      (never leaves this computer)
 #   verdict.env     the settings and secrets (0600)
 #   users.htpasswd  the sign-in accounts
@@ -23,6 +24,10 @@
 #   TUNNEL=quick              instead: a throwaway https://<random>.trycloudflare.com address (testing only: it changes
 #                             on every restart, so Slack and the installed app can't keep it)
 #   LLM=stub                  placeholder cards instead of Claude (no Claude sign-in needed)
+#   TRANSCRIBE=local|openai   the mic's speech to text: on this computer (faster-whisper; the default, and the model, ~0.5 GB,
+#                             is downloaded here, into models/) or OpenAI. Unset: openai if OPENAI_API_KEY is set, else local
+#   WHISPER_MODEL=small.en    which on-device model (default small.en: English only, fast, ~0.5 GB on disk, ~1.3 GB RAM
+#                             while in use; `small` or `large-v3-turbo` for other languages / more accuracy)
 #   Any other KEY=value from verdict.env (SLACK_CLIENT_ID, SLACK_CLIENT_SECRET, SLACK_SIGNING_SECRET, SLACK_TEAMS, ...)
 #   can be set afterwards with `verdict set KEY=value`.
 set -euo pipefail
@@ -41,6 +46,12 @@ ENV="$VH/verdict.env"
 setting() { [ -f "$ENV" ] && (set -a; . "$ENV" 2>/dev/null; eval "printf '%s' \"\${$1-}\"") || true; }
 q() { printf "'%s'" "${1//\'/\'\\\'\'}"; }   # a value quoted for verdict.env (sourced by sh: macOS paths have spaces)
 LLM=${LLM:-$(setting LLM)}   # an update keeps the install's choices
+TRANSCRIBE=${TRANSCRIBE:-$(setting TRANSCRIBE)}
+WHISPER_MODEL=${WHISPER_MODEL:-$(setting WHISPER_MODEL)}
+if [ -z "$TRANSCRIBE" ]; then   # not chosen yet: on-device, unless an OpenAI key was given for the mic
+  if [ -n "${OPENAI_API_KEY:-$(setting OPENAI_API_KEY)}" ]; then TRANSCRIBE=openai; else TRANSCRIBE=local; fi
+fi
+case "$TRANSCRIBE" in local|openai) ;; *) echo "TRANSCRIBE must be local or openai, not $TRANSCRIBE" >&2; exit 1 ;; esac
 say() { printf '\033[1m==> %s\033[0m\n' "$*"; }
 
 mkdir -p "$VH"/{bin,data,logs,private}
@@ -76,6 +87,20 @@ fi
 [ -x "$VH/venv/bin/python" ] || uv venv -q --python 3.12 "$VH/venv"
 say "Installing Python packages"
 uv pip install -q --python "$VH/venv/bin/python" -r "$VH/app.new/server/requirements.txt"
+
+if [ "$TRANSCRIBE" = local ]; then   # the mic's on-device speech to text: the package, then the model (once)
+  say "Installing on-device speech to text"
+  uv pip install -q --python "$VH/venv/bin/python" -r "$VH/app.new/server/requirements-local.txt"
+  export WHISPER_DIR="$VH/models" HF_HOME="$VH/models/.hf" WHISPER_MODEL
+  mkdir -p "$WHISPER_DIR"
+  (cd "$VH/app.new/server" && "$VH/venv/bin/python" -c "
+from app import transcribe_local as L
+if L.model_present(): print('speech model', L.model_name(), 'already here')
+else:
+    print('Downloading the speech model', L.model_name(), '(about 0.5 GB for the default)')
+    L.download()
+") || echo "couldn't download the speech model now; the first use of the mic will try again" >&2
+fi
 
 # ---- 3. cloudflared --------------------------------------------------------------------------------------------------
 if [ ! -x "$VH/bin/cloudflared" ]; then
@@ -146,9 +171,11 @@ setkey() {   # setkey KEY VALUE: replace or append one line of verdict.env
   chmod 600 "$tmp"; mv "$tmp" "$ENV"
 }
 for k in PUBLIC_URL TUNNEL_TOKEN TUNNEL LLM SLACK_CLIENT_ID SLACK_CLIENT_SECRET SLACK_SIGNING_SECRET SLACK_TEAMS \
-         SLACK_SEND GOOGLE SELF_ONLY OPENAI_API_KEY; do
+         SLACK_SEND GOOGLE SELF_ONLY OPENAI_API_KEY WHISPER_MODEL; do
   [ -n "${!k+x}" ] && [ -n "${!k}" ] && setkey "$k" "${!k}"
 done
+setkey TRANSCRIBE "$TRANSCRIBE"
+[ "$TRANSCRIBE" != local ] || { setkey WHISPER_DIR "$VH/models"; setkey HF_HOME "$VH/models/.hf"; }
 [ -n "$CLAUDE" ] && setkey CLAUDE_BIN "$CLAUDE"
 
 # ---- 6. swap the code in, keep the previous release ------------------------------------------------------------------

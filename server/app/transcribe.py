@@ -1,11 +1,14 @@
-"""Speech to text for the mic: the PWA's recorded clip goes to OpenAI's transcription API.
+"""Speech to text for the mic: the PWA's recorded clip is transcribed by OpenAI's API or on this computer.
 
-The key comes from $OPENAI_API_KEY or, failing that, the gitignored OPENAI_API_KEY.txt at the repo root.
+$TRANSCRIBE picks the engine: `openai` or `local` (faster-whisper, transcribe_local.py). Unset: openai if there is a key,
+else local if faster-whisper is installed (self-hosted installs), else an error that says what to do.
+The OpenAI key comes from $OPENAI_API_KEY or, failing that, the gitignored OPENAI_API_KEY.txt at the repo root.
 """
 import os
 
 import httpx
 
+from . import transcribe_local as local
 from .identity import ROOT
 
 URL = 'https://api.openai.com/v1/audio/transcriptions'
@@ -22,8 +25,24 @@ def key():
     return k
 
 
+def has_key() -> bool:
+    try: key(); return True
+    except RuntimeError: return False
+
+
+def engine(env=os.environ) -> str:
+    """'openai' or 'local', from $TRANSCRIBE or the default; RuntimeError if neither can work."""
+    e = (env.get('TRANSCRIBE') or '').strip().lower()
+    if e in ('openai', 'local'): return e
+    if e: raise RuntimeError(f'TRANSCRIBE={e!r}: must be local or openai')
+    if env.get('OPENAI_API_KEY', '').strip() or os.path.exists(KEY_FILE): return 'openai'
+    if local.available(): return 'local'
+    raise RuntimeError('the mic has no speech-to-text: set OPENAI_API_KEY, or install faster-whisper for on-device')
+
+
 def transcribe(audio: bytes, mime: str, hint: str = '') -> str:
     """Return the text of one clip. `hint` (names, card title) helps the model spell people and projects right."""
+    if engine() == 'local': return local.transcribe(audio, hint)
     base = (mime or 'audio/webm').split(';')[0].strip()
     data = {'model': MODEL, 'language': 'en', 'response_format': 'json'}
     if hint: data['prompt'] = hint[:800]

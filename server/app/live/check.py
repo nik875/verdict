@@ -83,6 +83,25 @@ def check_claude_call(binary: str) -> tuple[bool, str]:
     return (True, 'a test call answered') if out.get('yes') is True else (False, f'odd answer to a test call: {out}')
 
 
+def mic_check(env, line):
+    """The mic's speech-to-text: whichever engine is selected (TRANSCRIBE, else OpenAI if it has a key, else on-device)."""
+    from .. import transcribe as T, transcribe_local as local
+    try:
+        eng = T.engine(env)
+    except RuntimeError as e:
+        return line('warn', 'Mic', str(e))
+    if eng == 'openai':
+        if env.get('OPENAI_API_KEY') or T.has_key():
+            return line('ok', 'Mic', 'OpenAI transcription (OPENAI_API_KEY set): clips are sent to OpenAI')
+        return line('warn', 'Mic', 'TRANSCRIBE=openai but OPENAI_API_KEY is not set: the mic can\'t transcribe')
+    if not local.available():
+        return line('warn', 'Mic', 'TRANSCRIBE=local but faster-whisper is not installed: re-run the installer')
+    name = env.get('WHISPER_MODEL') or local.DEFAULT_MODEL
+    have = local.model_present(name, (env.get('WHISPER_DIR') or '').strip() or None)
+    if have: line('ok', 'Mic', f'on-device (faster-whisper, model {name}): audio stays on this computer')
+    else: line('warn', 'Mic', f'on-device, but the {name} model is not downloaded: re-run the installer (it downloads it)')
+
+
 def run(env=os.environ, http: httpx.Client | None = None, out=print, claude_call: bool = False) -> bool:
     http = http or httpx.Client(timeout=20)
     ok = True
@@ -165,8 +184,7 @@ def run(env=os.environ, http: httpx.Client | None = None, out=print, claude_call
             elif not env.get('CLAUDE_CODE_OAUTH_TOKEN') and not env.get('ANTHROPIC_API_KEY'):
                 line('warn', 'Claude sign-in', 'no CLAUDE_CODE_OAUTH_TOKEN: works only if this user ran `claude` '
                      'and signed in')
-    line('ok' if env.get('OPENAI_API_KEY') else 'warn', 'OPENAI_API_KEY',
-         'set' if env.get('OPENAI_API_KEY') else 'not set: the mic can\'t transcribe')
+    mic_check(env, line)
     return ok
 
 

@@ -12,7 +12,7 @@ The trade-off: it works only while the Mac is awake and online. The installer ke
 |---|---|
 | `setup.sh` | **The whole setup in one command**, from the operator's computer: tunnel, Access, install over ssh, Slack app, checks. For agents: [AGENTS.md](AGENTS.md) |
 | `install.sh` | Install or update, run on the Mac as its user (no sudo). Also runs on Linux (systemd user services) for testing in a VM |
-| `verdict` | The command it installs: `status`, `logs`, `set KEY=value`, `check`, `add-user`, `update [ref]`, `rollback`, `url`, `uninstall` |
+| `verdict` | The command it installs: `status`, `logs`, `set KEY=value`, `check` (also tells whether the mic is ready), `add-user`, `update [ref]`, `rollback`, `url`, `uninstall` |
 | `run-server`, `run-tunnel` | What the services run |
 | `tunnel.sh` | Run once by whoever holds the Cloudflare zone: creates the tunnel, its DNS name and the Access policy; prints the tunnel token |
 
@@ -22,7 +22,14 @@ macOS (Apple silicon or Intel), signed in to the user's account, online. Nothing
 Python (uv) and cloudflared, and installs Claude Code only if it can't find an existing one. No Homebrew, Xcode or
 admin rights.
 
-Everything goes in `~/Library/Application Support/Verdict` (code, data, settings, logs), plus three login items in
+The mic works on the Mac: speech to text runs there too (faster-whisper), so the audio never leaves it and no OpenAI
+key is needed. The installer downloads the model once, about 0.5 GB on disk (`models/`), and the server uses about
+1.3 GB of RAM while it transcribes, then drops it after 10 idle minutes. A 15 second clip takes a couple of seconds.
+`OPENAI_API_KEY` is optional: set it (and `TRANSCRIBE=openai`) to send the audio to OpenAI instead. Other settings:
+`WHISPER_MODEL` (default `small.en`, English only; `small` for other languages, `large-v3-turbo` is more accurate but
+1.6 GB and slower).
+
+Everything goes in `~/Library/Application Support/Verdict` (code, data, speech model, settings, logs), plus three login items in
 `~/Library/LaunchAgents/com.verdict.{server,tunnel,awake}.plist`. The server listens on `127.0.0.1:8765` only.
 
 ## Setup

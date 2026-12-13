@@ -1,0 +1,4 @@
+# On-device speech to text for the mic (self-hosted installs only; deploy/local/install.sh installs this file).
+# Not a requirement of the hosted server or CI. av is capped: faster-whisper 1.2 breaks on av 17+.
+faster-whisper>=1.1,<2
+av>=14,<17

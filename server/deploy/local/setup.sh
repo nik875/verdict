@@ -31,7 +31,7 @@ SETTINGS=${1:?usage: setup.sh [--remove] SETTINGS_FILE (see AGENTS.md)}
 SETTINGS=$(cd "$(dirname "$SETTINGS")" && pwd)/$(basename "$SETTINGS")
 # every setting comes from the file, never from this shell's environment (the operator's own keys stay theirs)
 unset SITE ALLOW_EMAILS VERDICT_USER MAC MAC_USER SSH_OPTS CF_API_TOKEN CF_ACCOUNT_ID CF_ZONE SLACK_CONFIG_TOKEN \
-  SLACK_CONFIG_REFRESH_TOKEN SLACK_API TUNNEL LLM VERDICT_REF SELF_ONLY OPENAI_API_KEY SLACK_TEAMS CLAUDE_CODE_OAUTH_TOKEN \
+  SLACK_CONFIG_REFRESH_TOKEN SLACK_API TUNNEL LLM VERDICT_REF SELF_ONLY OPENAI_API_KEY TRANSCRIBE WHISPER_MODEL SLACK_TEAMS CLAUDE_CODE_OAUTH_TOKEN \
   SLACK_APP_ID SLACK_CLIENT_ID SLACK_CLIENT_SECRET SLACK_SIGNING_SECRET
 set -a; . "$SETTINGS"; set +a
 : "${SITE:?set SITE in $SETTINGS}"
@@ -203,7 +203,7 @@ esac
 # ---- the Slack app (once; made through Slack's manifest API with an app configuration token) -----------------------
 step "5/6 The Slack app"
 extra=()
-for k in SELF_ONLY OPENAI_API_KEY SLACK_TEAMS CLAUDE_CODE_OAUTH_TOKEN; do [ -n "${!k:-}" ] && extra+=("$k=${!k}"); done
+for k in SELF_ONLY OPENAI_API_KEY TRANSCRIBE WHISPER_MODEL SLACK_TEAMS CLAUDE_CODE_OAUTH_TOKEN; do [ -n "${!k:-}" ] && extra+=("$k=${!k}"); done
 if on_mac <<<"$VPRE; \"\$V\" has SLACK_CLIENT_ID && \"\$V\" has SLACK_SIGNING_SECRET"; then
   echo "already set up (SLACK_CLIENT_ID is set on the Mac): kept"
 elif [ -n "${SLACK_CLIENT_ID:-}" ]; then    # an app made earlier for this address: its keys are in the settings file

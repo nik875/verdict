@@ -28,7 +28,8 @@ again. `1` means failed: the output and `<settings>.log` say why.
 - **The operator's computer:** this repo, `bash`, `python3`, `curl` (7.62+), `ssh`.
 - **The Mac:** macOS on Apple silicon or Intel, online. The user is **logged in at the Mac's screen**: the services are
   their login items, so they stop at log out and start again at log in. Claude Code is installed and signed in as
-  that user.
+  that user. The install also downloads the on-device speech model (~0.5 GB, into the Verdict folder), so the Mac
+  needs the disk space and access to huggingface.co at install time; no OpenAI key is needed for the mic.
 - **ssh to the Mac with a key.** If ssh logs in as the Mac's user, no sudo is needed anywhere. If it logs in as
   another account (an admin or agent account), that account needs passwordless `sudo`. The script uses it only to
   run things as the Mac's user, inside their login session: `sudo launchctl asuser <uid> sudo -u <user>`. That gives
@@ -70,7 +71,9 @@ SLACK_CONFIG_REFRESH_TOKEN='xoxe-1-…'   # rewritten by the script on every run
 # optional
 SELF_ONLY='1'                           # for a trial: Verdict only ever sends to the user themself
 SLACK_TEAMS=''                          # workspace ids for "Connect another workspace"
-OPENAI_API_KEY=''                       # the mic's transcription
+OPENAI_API_KEY=''                       # optional: the mic transcribes on the Mac by default (no key needed)
+TRANSCRIBE=''                           # local (default, unless OPENAI_API_KEY is set) or openai
+WHISPER_MODEL=''                        # on-device model; default small.en (~0.5 GB download, English only)
 CLAUDE_CODE_OAUTH_TOKEN=''              # only if Claude's keychain sign-in doesn't work for the service (see below)
 VERDICT_REF='main'                      # the release to install
 ```
@@ -109,7 +112,7 @@ The script prints these steps. The user does them on their phone, and you can't 
 `~/Library/Application Support/Verdict/bin/verdict` has these commands:
 - `status`
 - `logs`
-- `check [--claude] [--json]`
+- `check [--claude] [--json]` (includes a `Mic` line: on-device model present, or the OpenAI key set)
 - `set KEY=value` (or `set -` to read settings from stdin)
 - `update [ref]` and `rollback`
 - `add-user NAME`
