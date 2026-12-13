@@ -1,12 +1,13 @@
-"""HTTP API for the phone app, plus the Slack Events endpoint and the static PWA.
+"""HTTP API for the phone app, plus the Slack Events endpoint and the static PWA. Two modes:
 
-Run the simulation (historical stubs, stub model, simulated clock):
-    cd server && .venv/bin/uvicorn app.api:app --port 8787
-Env: SIM_START (ISO, default Thu Dec 10 08:00 CT), SIM_SPEED (default 1), SIM_PAUSED (1 to start paused),
-     SLACK_SIGNING_SECRET (verifies /slack/events; unset in the sim).
+- **dev** (`python -m app --dev`, or `DEV=1`): the simulation. Historical stubs, the stub model (or LLM=claude), a
+  simulated clock, the simulation controls, and the phone frame on a desktop browser. No sign-in and no setup screens.
+  Env: SIM_START (ISO, default Thu Dec 10 08:00 CT), SIM_SPEED (default 1), SIM_PAUSED (1 to start paused).
+- **live** (the default; production): real Slack and Google through the accounts Chris connects, the real clock, a
+  SQLite file, the sign-in page (app/auth.py: AUTH_USERS_FILE and SESSION_SECRET, or every request gets 503) and the
+  setup sequence on first sign-in (app/live/routes.py). The page is the plain full-screen PWA; there is no /api/sim.
 
-`app` (what uvicorn serves) is behind the sign-in page in app/auth.py: set AUTH_USERS_FILE and SESSION_SECRET, or every
-request gets 503. create_app() without auth=True (the tests) has no sign-in.
+create_app(sim) (the tests) is dev mode on that SimApp, without sign-in.
 """
 from __future__ import annotations
 
@@ -21,7 +22,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -33,6 +34,12 @@ from .pipeline import load_card
 from .simctl import SimControls
 from .timeutil import CENTRAL, iso, local, parse
 from .ui import ui_calendar, ui_card, ui_proposal
+
+MODES = ('dev', 'live')
+
+
+def dev_mode() -> bool:
+    return os.environ.get('DEV', '').lower() in ('1', 'true', 'yes', 'on')
 
 PWA_DIR = Path(__file__).resolve().parents[2] / 'decision-cards'
 DATA_DIR = Path(__file__).resolve().parents[1] / 'data'
@@ -72,12 +79,28 @@ class SimCtl(BaseModel):
     paused: bool | None = None
 
 
-def create_app(sim: SimApp | None = None, ticker: bool = True, signing_secret: str | None = None,
-               auth: bool = False) -> FastAPI:
+def create_app(sim=None, ticker: bool = True, signing_secret: str | None = None, auth: bool = False,
+               mode: str | None = None) -> FastAPI:
+    """`sim` is a ready SimApp (dev) or LiveApp (live); without one it's built on first use from the environment."""
+    from .live.app import LiveApp
+    mode = mode or ('live' if isinstance(sim, LiveApp) else 'dev' if sim is not None or dev_mode() else 'live')
+    assert mode in MODES, mode
+    dev = mode == 'dev'
     state = {'sim': sim, 'stop': threading.Event(), 'ctl': None}
     env_start = parse(os.environ['SIM_START']) if os.environ.get('SIM_START') else sim_start_default()
 
     def S() -> SimApp:
+        if state['sim'] is None and not dev:
+            sender = None
+            if os.environ.get('PUSH', 'on') != 'off':
+                from .push import WebPushSender
+                sender = WebPushSender(str(DATA_DIR / 'vapid'))
+            from .claude_cli import ClaudeCLI
+            from .stubs.llm_stub import StubLLM
+            llm = StubLLM() if os.environ.get('LLM', 'claude') == 'stub' else ClaudeCLI()
+            DATA_DIR.mkdir(parents=True, exist_ok=True)
+            state['sim'] = LiveApp(os.environ.get('DB_PATH') or str(DATA_DIR / 'verdict.db'), str(DATA_DIR), llm,
+                                   push_sender=sender, jit=int(os.environ.get('JIT_BUFFER', '3')) or None)
         if state['sim'] is None:
             sender = None
             if os.environ.get('PUSH', 'on') != 'off':
@@ -122,9 +145,17 @@ def create_app(sim: SimApp | None = None, ticker: bool = True, signing_secret: s
 
     api = FastAPI(title='Decision Deck', lifespan=lifespan)
     api.state.sim = S   # the live SimApp (replaced when the panel reinstalls), for tests
+    api.state.mode = mode
     if auth:
         from .auth import install
         install(api)
+    if not dev:
+        from .live.routes import install_live
+        install_live(api, S)
+    else:
+        @api.get('/api/setup')
+        def setup_dev():
+            return {'mode': 'dev'}   # no setup sequence in dev mode
 
     def run(fn, *a, **k):
         s = S()
@@ -230,13 +261,11 @@ def create_app(sim: SimApp | None = None, ticker: bool = True, signing_secret: s
         S().push.subscribe(sub)
         return {'ok': True}
 
-    # ---- simulation --------------------------------------------------------------------------------------------------
-    @api.get('/api/sim')
+    # ---- simulation (dev mode only) ----------------------------------------------------------------------------------
     def sim_state():
         s = S()
         return dict(s.clock.state(), sim=True, open=s.db.one("SELECT COUNT(*) n FROM cards WHERE state='open'")['n'])
 
-    @api.post('/api/sim')
     def sim_ctl(body: SimCtl):
         s = S()
         with s.engine.lock:
@@ -251,38 +280,42 @@ def create_app(sim: SimApp | None = None, ticker: bool = True, signing_secret: s
             s.engine.tick()
         return sim_state()
 
-    # ---- simulation controls (the panel beside the phone) ----------------------------------------------------------
-    def control(fn, *a):
-        try:
-            return fn(*a)
-        except RuntimeError as e:
-            if str(e).startswith('busy'):
-                raise HTTPException(409, str(e))
-            raise
-        except ValueError as e:
-            raise HTTPException(400, str(e))
+    if dev:
+        api.get('/api/sim')(sim_state)
+        api.post('/api/sim')(sim_ctl)
 
-    @api.get('/api/sim/state')
-    def sim_panel():
-        return C().state()
+        # ---- simulation controls (the panel beside the phone; dev only) ------------------------------------------
+        def control(fn, *a):
+            try:
+                return fn(*a)
+            except RuntimeError as e:
+                if str(e).startswith('busy'):
+                    raise HTTPException(409, str(e))
+                raise
+            except ValueError as e:
+                raise HTTPException(400, str(e))
 
-    @api.post('/api/sim/next-event')
-    def sim_next_event(): return control(C().next_event)
+        @api.get('/api/sim/state')
+        def sim_panel():
+            return C().state()
 
-    @api.post('/api/sim/next-day')
-    def sim_next_day(): return control(C().next_day)
+        @api.post('/api/sim/next-event')
+        def sim_next_event(): return control(C().next_event)
 
-    @api.post('/api/sim/back-event')
-    def sim_back_event(): return control(C().back_event)
+        @api.post('/api/sim/next-day')
+        def sim_next_day(): return control(C().next_day)
 
-    @api.post('/api/sim/back-day')
-    def sim_back_day(): return control(C().back_day)
+        @api.post('/api/sim/back-event')
+        def sim_back_event(): return control(C().back_event)
 
-    @api.post('/api/sim/reset')
-    def sim_reset(): return control(C().reset)
+        @api.post('/api/sim/back-day')
+        def sim_back_day(): return control(C().back_day)
 
-    @api.post('/api/sim/install')
-    def sim_install(body: Install): return control(C().install, body.day)
+        @api.post('/api/sim/reset')
+        def sim_reset(): return control(C().reset)
+
+        @api.post('/api/sim/install')
+        def sim_install(body: Install): return control(C().install, body.day)
 
     # ---- Slack Events API --------------------------------------------------------------------------------------------
     secret = signing_secret if signing_secret is not None else os.environ.get('SLACK_SIGNING_SECRET')
@@ -290,6 +323,8 @@ def create_app(sim: SimApp | None = None, ticker: bool = True, signing_secret: s
     @api.post('/slack/events')
     async def slack_events(req: Request):
         raw = await req.body()
+        if not secret and not dev:
+            raise HTTPException(503, 'SLACK_SIGNING_SECRET is not set')
         if secret:
             ts = req.headers.get('X-Slack-Request-Timestamp', '0')
             sig = req.headers.get('X-Slack-Signature', '')
@@ -302,17 +337,25 @@ def create_app(sim: SimApp | None = None, ticker: bool = True, signing_secret: s
         if payload.get('type') == 'url_verification':
             return {'challenge': payload.get('challenge')}
         s = S()
+        if s.engine.inbox is not None:   # live: answer Slack within its 3 seconds; the next tick stores it
+            s.engine.inbox.append(payload)
+            return JSONResponse({'ok': True})
         with s.engine.lock:
             ingest.slack_event(s.db, s.conn, payload)
         return JSONResponse({'ok': True})
 
     # ---- the PWA -----------------------------------------------------------------------------------------------------
     @api.get('/')
+    @api.get('/index.html')
     def index():
-        return FileResponse(PWA_DIR / 'index.html', headers={'Cache-Control': 'no-cache'})
+        # the page learns its mode from <html data-mode>: dev draws the phone frame and the simulation controls
+        page = (PWA_DIR / 'index.html').read_text().replace('<html lang="en">', f'<html lang="en" data-mode="{mode}">', 1)
+        return HTMLResponse(page, headers={'Cache-Control': 'no-cache'})
 
     api.mount('/', StaticFiles(directory=PWA_DIR), name='pwa')
     return api
 
 
-app = create_app(auth=os.environ.get('AUTH', 'on') != 'off')   # AUTH=off: no sign-in, for local testing
+# dev: no sign-in. live: sign-in unless AUTH=off (local testing of the live mode only)
+app = create_app(mode='dev' if dev_mode() else 'live',
+                 auth=not dev_mode() and os.environ.get('AUTH', 'on') != 'off')

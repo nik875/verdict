@@ -9,10 +9,17 @@ use; `CHRIS_NAME` and `CHRIS_EMAIL` are environment variables. All of these are 
 app falls back to generic placeholders. The tests pick the people and channels they need from the export by role at run
 time. Without the export and roster, only the tests marked `no_data` run, and the rest skip.
 
-**Right now everything outside this process is a stub.** Slack and Google calls go to `app/stubs/`, which answer from
-the historical export as of the simulated time of the call. Messages Chris "sends" show up in later history and
-events, as they would for real. The model calls (frame, route, voice) go to `app/stubs/llm_stub.py`, which returns
-deterministic, schema-valid output. No network calls, and no model calls.
+**Two modes.**
+
+- **Dev** (`python -m app --dev`, or `DEV=1`): the simulation. Slack and Google calls go to `app/stubs/`, which answer
+  from the historical export as of the simulated time of the call. Messages Chris "sends" show up in later history and
+  events, as they would for real. The model is the deterministic stub unless `LLM=claude`. The page shows the phone
+  frame and the simulation controls on a desktop browser. There is **no sign-in and no setup**, so never run dev mode
+  on a server others can reach: it shows the export to anyone.
+- **Live** (the default; production): real Slack and Google (`app/live/`), connected by Chris on the setup screens
+  through each provider's OAuth approval, the real clock, a SQLite file (`data/verdict.db`), and the real model
+  (`claude -p`). Sign-in is required, and the first sign-in runs the setup sequence (`../SETUP-SPEC.md`). The page is the
+  plain full-screen PWA: no phone frame, no simulation controls, no `/api/sim`.
 
 ## Run
 
@@ -23,17 +30,39 @@ export HACKATHON_DATA=/path/to/data           # the unzipped export
 export HACKATHON_PRIVATE=/path/to/private     # holds roster.md
 .venv/bin/python -m pytest -q tests          # all on stubs, about 2 s
 
-# sign-in: without these every request gets 503
+# dev mode: the simulation, no sign-in
+.venv/bin/python -m app --dev --port 8765    # then open http://localhost:8765
+
+# live mode: sign-in (without these every request gets 503), then setup and real connectors
 .venv/bin/python -m app.auth me >> users.htpasswd   # prints a random password, once
 export AUTH_USERS_FILE=$PWD/users.htpasswd SESSION_SECRET=$(openssl rand -base64 32) AUTH_COOKIE_SECURE=0
-.venv/bin/uvicorn app.api:app --port 8765    # then open http://localhost:8765
+.venv/bin/python -m app --port 8765          # or: uvicorn app.api:app
 ```
+
+Live mode, connectors (`app/live/`; the one-time Slack and Google app setup is in `../BACKEND-PLAN.md` section 2):
+
+- `PUBLIC_URL`: the site's https origin, for the OAuth redirect URLs (`<PUBLIC_URL>/auth/google/callback`,
+  `<PUBLIC_URL>/auth/slack/callback`) and the Slack Events URL (`<PUBLIC_URL>/slack/events`).
+- `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`: the Google OAuth client (Internal). `GOOGLE_LOGIN_HINT`: the address to
+  preselect on Google's screen.
+- `SLACK_CLIENT_ID`, `SLACK_CLIENT_SECRET`, `SLACK_SIGNING_SECRET`: the Slack app. Without the signing secret,
+  `/slack/events` refuses everything. `SLACK_TEAMS=<EquiStamp team id>,<MAIP team id>`: on "Connect another
+  workspace", the one not connected yet is preselected.
+- `TOKEN_KEY`: Fernet key the OAuth tokens are encrypted with in SQLite. Without it, one is generated into
+  `data/token.key` on first run. Keep it out of database backups.
+- `DB_PATH`: default `data/verdict.db`. `LLM=stub` runs live mode on the stub model (default there is `claude`).
+
+A connector that's not configured shows as "Not set up on this server yet" on the welcome screen. Gmail is polled
+every 30 seconds; Slack arrives through the Events API. Connecting a source backfills the last 7 days in the
+background (DMs first), and only today's unanswered messages become cards.
 
 Environment variables:
 
 - `AUTH_USERS_FILE`, `SESSION_SECRET`: the sign-in page (`app/auth.py`, spec in `../SETUP-SPEC.md`). Required.
-  `AUTH_COOKIE_SECURE=0` lets the cookie work over plain http on localhost. `AUTH=off` turns the sign-in off entirely,
-  for local testing only.
+  `AUTH_COOKIE_SECURE=0` lets the cookie work over plain http on localhost. `AUTH=off` turns the sign-in off in live
+  mode, for local testing only. Dev mode never has a sign-in.
+
+Dev mode (the simulation):
 
 - `SIM_START`: ISO start time of the simulated clock. Defaults to Thu Dec 10 2026, 08:00 Central.
 - `SIM_SPEED`: how fast the clock runs (1 = real time).
@@ -77,13 +106,16 @@ The database is in memory, and a restart replays from `SIM_START`.
 | `POST /api/cards/{id}/dismiss` | Chris handles it; muted for 7 days |
 | `GET /api/calendar?start&days` | busy blocks for the Later day view |
 | `GET /api/push/key`, `POST /api/push/subscribe` | Web Push |
-| `GET/POST /api/sim` | read the simulated clock, or advance or set it |
+| `GET/POST /api/sim` | dev only: read the simulated clock, or advance or set it |
 | `GET /api/sim/state` | the simulation panel: clock, next wake-up, deck-change log, open cards, outbox, pushes |
 | `POST /api/sim/next-event` / `next-day` | step to the next deck change, or 24 h (each change on the way is a step) |
 | `POST /api/sim/back-event` / `back-day` | restore the snapshot before the last step, or from 24 h earlier |
 | `POST /api/sim/install` / `reset` | `{day}`: start over at 6 PM Central that day; reset returns to `SIM_START` |
+| `GET/POST /api/setup` | live: setup progress for this account and what's connected; `{step}` marks a screen done. Dev: `{mode: dev}` |
+| `GET /auth/{google,slack}/start`, `/callback` | live: the OAuth connect flows (`?another=1` for a second Slack workspace) |
 | `POST /slack/events` | Slack Events API (signature check, URL verification) |
 
 ## Next, once the code is right
 
-The model is done (`LLM=claude`). Next, real Slack and Google clients behind `Connectors`.
+Not built yet: the catch-up of Slack messages missed while the server was down (Slack retries an event only 3
+times), disconnecting a source from the app, and Gmail push (polling is enough for a 60 s batch window).

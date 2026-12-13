@@ -59,5 +59,16 @@ class Connectors:
         self.email_account = email_account if google else None
         self.chris_email = email_account.split(':', 1)[1] if google else None
 
+    def add_slack(self, account: str, client) -> SlackAccount:
+        """Connect a workspace while running (production: the Slack install's callback). Raises if auth.test fails."""
+        sa = SlackAccount(account, client)
+        self.slack = {**self.slack, account: sa}   # a new dict, so a loop over the old one isn't disturbed
+        return sa
+
+    def set_google(self, client, email: str):
+        self.google = client
+        self.email_account = f'email:{email}'
+        self.chris_email = email
+
     def slack_by_team(self, team_id: str) -> SlackAccount | None:
         return next((s for s in self.slack.values() if s.team_id == team_id), None)

@@ -5,6 +5,9 @@ connectors are **Slack (EquiStamp, MAIP) and Google**. The Beeper companion is d
 
 Chris gets **a link and credentials** for an account we created. The app guides everything else.
 
+Setup runs only in live mode (the default). Dev mode (`python -m app --dev`) is the simulation: no sign-in, no setup.
+Screens 2-4 are built in `decision-cards/setup.js`, with their state and the OAuth flows in `server/app/live/routes.py`.
+
 ## Screens
 
 1. **Sign in.** Username and password for the pre-made account. **Built** (see "Sign-in" below). Until he signs in,

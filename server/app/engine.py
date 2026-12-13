@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import datetime as D
 import threading
+import time
 
 from . import ingest
 from .actions import Actions
@@ -28,8 +29,12 @@ PURGE_D = 8
 
 
 class Engine:
-    def __init__(self, db, conn, llm, push, clock, sim: bool = False, jit: int | None = None):
+    def __init__(self, db, conn, llm, push, clock, sim: bool = False, jit: int | None = None,
+                 gmail_every_s: float = 0):
         self.db, self.conn, self.llm, self.push, self.clock, self.sim = db, conn, llm, push, clock, sim
+        self.gmail_every_s = gmail_every_s     # production polls Gmail every 30 s, not every tick
+        self._gmail_at = 0.0
+        self.inbox = None                      # production: a queue of Slack event payloads (see LiveApp)
         self.pipeline = Pipeline(db, conn, llm, push, jit=jit)
         self.actions = Actions(db, conn, llm, push, clock)
         self.lock = threading.RLock()
@@ -61,7 +66,12 @@ class Engine:
                     if ingest.slack_event(self.db, self.conn, p):
                         n += 1
             self.db.put('slack_events_after', until)
-        n += ingest.gmail_poll(self.db, self.conn)
+        while self.inbox:
+            if ingest.slack_event(self.db, self.conn, self.inbox.popleft()):
+                n += 1
+        if not self.gmail_every_s or time.monotonic() >= self._gmail_at:
+            self._gmail_at = time.monotonic() + self.gmail_every_s
+            n += ingest.gmail_poll(self.db, self.conn)
         return n
 
     def expire(self, now: D.datetime) -> int:

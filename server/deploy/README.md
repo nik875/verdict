@@ -1,7 +1,8 @@
 # Deploying Verdict
 
-One DigitalOcean droplet (Ubuntu 24.04, 2 GB), Caddy for HTTPS, uvicorn under systemd. The site runs the simulation
-(the historical export, behind the sign-in page) until the real connectors land.
+One DigitalOcean droplet (Ubuntu 24.04, 2 GB), Caddy for HTTPS, uvicorn under systemd. The site runs live mode:
+the sign-in page, the setup screens and the real Slack and Google connectors (fill in their variables in
+`verdict.env`; see `../README.md`). Never set `DEV=1` here: dev mode has no sign-in.
 
 ## Once
 

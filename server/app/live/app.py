@@ -1,0 +1,130 @@
+"""Production wiring: the engine on the real clock, a SQLite file, and the accounts Chris connected (Slack workspaces
+and Google), each built from its stored token. The same attributes as SimApp, so the API serves either one.
+
+Connecting a source (the OAuth callbacks in routes.py) adds its client to the running connectors and starts its
+backfill in a background thread, so today's cards are being framed while Chris is still on the setup screens.
+"""
+from __future__ import annotations
+
+import collections
+import os
+import sys
+import threading
+
+from .. import ingest
+from ..connectors import Connectors
+from ..db import DB
+from ..engine import Engine
+from ..push import Push, RecordingSender
+from ..timeutil import RealClock, iso
+from .google_http import GoogleHTTP
+from .slack_http import SlackHTTP
+from .vault import Vault, load_key
+
+
+class Config:
+    """OAuth apps and where the server is reachable, from the environment (server/README.md lists them)."""
+
+    def __init__(self, env=os.environ):
+        self.public_url = (env.get('PUBLIC_URL') or '').rstrip('/')
+        self.google_id, self.google_secret = env.get('GOOGLE_CLIENT_ID'), env.get('GOOGLE_CLIENT_SECRET')
+        self.slack_id, self.slack_secret = env.get('SLACK_CLIENT_ID'), env.get('SLACK_CLIENT_SECRET')
+        self.slack_signing_secret = env.get('SLACK_SIGNING_SECRET')
+        # the workspaces Chris should connect, in order (EquiStamp, MAIP); preselected on "Connect another workspace"
+        self.slack_teams = [t.strip() for t in (env.get('SLACK_TEAMS') or '').split(',') if t.strip()]
+        self.google_login_hint = env.get('GOOGLE_LOGIN_HINT') or None
+
+    @property
+    def google_ready(self) -> bool:
+        return bool(self.google_id and self.google_secret)
+
+    @property
+    def slack_ready(self) -> bool:
+        return bool(self.slack_id and self.slack_secret)
+
+
+class LiveApp:
+    def __init__(self, db_path: str, data_dir: str, llm, push_sender=None, jit: int | None = 3,
+                 config: Config | None = None, slack_factory=SlackHTTP, google_factory=GoogleHTTP,
+                 background: bool = True):
+        self.config = config or Config()
+        self.clock = RealClock()
+        self.db = DB(db_path)
+        self.vault = Vault(self.db, load_key(data_dir))
+        self.conn = Connectors()
+        self.llm = llm
+        self.push = Push(self.db, push_sender or RecordingSender(), self.clock)
+        self.engine = Engine(self.db, self.conn, self.llm, self.push, self.clock, jit=jit, gmail_every_s=30)
+        self.engine.inbox = collections.deque()
+        self.actions = self.engine.actions
+        self.slack_factory, self.google_factory = slack_factory, google_factory
+        self.background = background
+        for a in self.vault.list():
+            try:
+                self._attach(a['key'], self.vault.secret(a['key']) or {})
+            except Exception as e:  # noqa: BLE001 - a revoked token shouldn't stop the server; setup shows it
+                print(f'connector {a["key"]} failed to start: {e}', file=sys.stderr, flush=True)
+                self.vault.mark_error(a['key'], str(e))
+
+    @property
+    def google(self):
+        return self.conn.google
+
+    # ---- connecting -------------------------------------------------------------------------------------------------
+    def _attach(self, key: str, secret: dict):
+        if key == 'google':
+            g = self.google_factory(secret['refresh_token'], self.config.google_id, self.config.google_secret)
+            prof = g.gmail_profile()
+            if 'emailAddress' not in prof:
+                raise RuntimeError(prof.get('error', {}).get('message', 'Gmail profile unavailable'))
+            with self.engine.lock:
+                self.conn.set_google(g, prof['emailAddress'])
+            return 'email:' + prof['emailAddress'], prof['emailAddress']
+        client = self.slack_factory(secret['token'])
+        with self.engine.lock:
+            sa = self.conn.add_slack(key, client)
+        return key, sa.team
+
+    def connect_google(self, refresh_token: str) -> str:
+        """Store the token, attach the client, start the backfill. Returns the Gmail address."""
+        account, email = self._attach('google', {'refresh_token': refresh_token})
+        self.vault.put('google', 'google', email, {'refresh_token': refresh_token}, iso(self.clock.now()))
+        self.start_backfill('google', account)
+        return email
+
+    def connect_slack(self, team_id: str, token: str, user_id: str | None = None) -> str:
+        key = f'slack:{team_id}'
+        _, team = self._attach(key, {'token': token})
+        self.vault.put(key, 'slack', team, {'token': token, 'user_id': user_id}, iso(self.clock.now()))
+        self.start_backfill(key, key)
+        return team
+
+    def start_backfill(self, key: str, account: str):
+        self.db.put(f'backfill:{key}', 'running')
+
+        def run():
+            try:
+                n = ingest.backfill(self.db, self.conn, self.clock.now(), accounts=[account])
+                self.db.put(f'backfill:{key}', 'done')
+                print(f'backfill {key}: {n} messages', flush=True)
+            except Exception as e:  # noqa: BLE001 - recorded for the setup screen and the log
+                self.db.put(f'backfill:{key}', f'error: {e}')
+                print(f'backfill {key} failed: {e!r}', file=sys.stderr, flush=True)
+
+        if self.background:
+            threading.Thread(target=run, daemon=True, name=f'backfill-{key}').start()
+        else:
+            run()
+
+    def connections(self) -> dict:
+        rows = {a['key']: a for a in self.vault.list()}
+        g = rows.get('google')
+        return {
+            'google': {'configured': self.config.google_ready, 'connected': bool(g and not g['error']),
+                       'email': g['label'] if g else None, 'error': g['error'] if g else None,
+                       'backfill': self.db.get('backfill:google')},
+            'slack': {'configured': self.config.slack_ready,
+                      'workspaces': [{'team_id': k.split(':', 1)[1], 'name': a['label'], 'error': a['error'],
+                                      'backfill': self.db.get(f'backfill:{k}')}
+                                     for k, a in rows.items() if a['provider'] == 'slack']},
+        }
