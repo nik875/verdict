@@ -233,3 +233,30 @@ def test_email_card_reply_and_read(sim):
     assert sent.thread_id == c['conv_id'].split(':', 1)[1] and sent.snippet.endswith(TAG)
     gid = c['content']['message_ids'][-1].split(':', 1)[1]
     assert 'UNREAD' not in app.google.gmail_get(gid)['labelIds']
+
+
+def test_schedule_option_books_the_picked_slot(sim):
+    """An option with a calendar action goes in the slot Chris picked on the scheduling screen; [time] comes filled."""
+    import json
+    ch, c = _ask(sim, 'Can we get on a call this week?')
+    content = sim.card(c['id'])['content']
+    who = content['asker']
+    content['options'][1]['actions'] = [{'verb': 'calendar', 'to': 'Chris', 'text': f'Call with {who}'},
+                                        {'verb': 'slack', 'to': who, 'text': 'Happy to talk. Does [time] work?'}]
+    sim.db.x('UPDATE cards SET content=? WHERE id=?', (json.dumps(content), c['id']))
+    start = sim.now + D.timedelta(days=1)
+    with pytest.raises(ActionError):   # the time is a blank until the screen fills it
+        sim.actions.decide(c['id'], 'right')
+    with pytest.raises(ActionError):
+        sim.actions.decide(c['id'], 'right', fills={'[time]': 'then'},
+                           slot={'start': iso(sim.now - D.timedelta(hours=1)), 'minutes': 30})
+    r = sim.actions.decide(c['id'], 'right', fills={'[time]': 'Friday at 11:30 AM CT'},
+                           slot={'start': iso(start), 'minutes': 30})
+    assert r['actions'][0]['start'] == iso(start)
+    sim.tick(6)
+    (ev,) = sim.app.google.app_events.values()
+    assert ev['summary'] == f'◆ Call with {who}'
+    assert parse(ev['start']['dateTime']) == parse(iso(start))
+    assert parse(ev['end']['dateTime']) - parse(ev['start']['dateTime']) == D.timedelta(minutes=30)
+    (m,) = _posted(sim)
+    assert m.text.startswith('Happy to talk. Does Friday at 11:30 AM CT work?')

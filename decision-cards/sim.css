@@ -9,7 +9,7 @@
   }
 }
 .sim-head { padding-bottom: 2px; }
-.sim-clock { font-family: var(--serif); font-size: 26px; color: var(--ivory); line-height: 1.15; }
+.sim-clock { font-family: var(--sans); font-size: 26px; color: var(--ivory); line-height: 1.15; }
 .sim-sub { color: rgba(251, 247, 238, .5); font-size: 12.5px; margin-top: 2px; }
 .simpanel button, .simpanel select, .simpanel input {
   font: 500 13px var(--sans); color: var(--ivory); background: rgba(255, 255, 255, .06);

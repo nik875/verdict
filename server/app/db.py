@@ -27,6 +27,7 @@ CREATE TABLE IF NOT EXISTS messages (
 );
 CREATE INDEX IF NOT EXISTS messages_conv ON messages(conv_id, ts);
 CREATE INDEX IF NOT EXISTS messages_pending ON messages(handled, conv_id, ts);
+CREATE INDEX IF NOT EXISTS messages_sender ON messages(sender, ts);
 
 CREATE TABLE IF NOT EXISTS cards (
   id TEXT PRIMARY KEY,

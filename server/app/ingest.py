@@ -2,7 +2,8 @@
 
 - Slack: `slack_event` takes an Events API payload (event_callback) exactly as Slack POSTs it to /slack/events.
 - Gmail: `gmail_poll` reads users.history.list from the stored historyId.
-- First install: `backfill` loads the last 7 days of each conversation as context, and leaves only today's messages
+- First install: `backfill` loads the last 60 days of each conversation as context (enough to tell a regular
+  correspondent from a stranger), and leaves only today's messages
   that Chris hasn't answered for the pipeline (APP-SPEC "First install").
 
 Every message is stored with a stable id built from its platform coordinates. The app's own sends are recognised by
@@ -138,7 +139,7 @@ def gmail_poll(db, conn) -> int:
     return n
 
 
-def backfill(db, conn, now: D.datetime, context_days: int = 7, accounts: list[str] | None = None) -> int:
+def backfill(db, conn, now: D.datetime, context_days: int = 60, accounts: list[str] | None = None) -> int:
     """First connection of a source. Load each conversation's recent history; only today's unanswered inbound stays
     for the pipeline. `accounts` limits it to the sources just connected (default: all of them, the first install).
 

@@ -84,10 +84,12 @@ class Actions:
         raise ActionError(400, f'unknown choice {choice!r}')
 
     def decide(self, card_id: str, choice: str, fills: dict | None = None, proposal_id: str | None = None,
-               edits: dict | None = None, version: int | None = None) -> dict:
+               edits: dict | None = None, version: int | None = None, slot: dict | None = None) -> dict:
         """edits: {action index: text} from the message editor; replaces that draft before blanks are checked.
         version: the card version the phone showed. An option chosen from an older version is refused (409 stale), so
-        what is sent is always what Chris saw. A proposal carries its own actions, so it isn't checked."""
+        what is sent is always what Chris saw. A proposal carries its own actions, so it isn't checked.
+        slot: {start, minutes}, the time Chris picked on the scheduling screen for a calendar action. Without one, the
+        block goes in the suggested free slot."""
         card = self._card(card_id)
         if version is not None and choice in ('left', 'right') and int(version) != card['versions']:
             raise ActionError(409, {'stale': card['versions']})
@@ -111,6 +113,13 @@ class Actions:
         sent = self._already_sent(prior) if prior else set()
         actions = [a for a in actions if self._key(a) not in sent]
         now = self._now()
+        if slot:
+            s0 = parse(slot['start'])
+            if not 0 < slot['minutes'] <= 240:
+                raise ActionError(400, 'length must be 1-240 minutes')
+            if s0 <= now:
+                raise ActionError(400, 'that time has passed')
+            slot = {'start': iso(s0), 'end': iso(s0 + D.timedelta(minutes=slot['minutes']))}
         did = 'd' + uuid.uuid4().hex[:12]
         after = now + D.timedelta(seconds=self.db.get('undo_seconds', DEFAULT_UNDO_S))
         with self.db.tx() as db:
@@ -120,9 +129,10 @@ class Actions:
                  "VALUES(?,?,?,?, 'pending', ?, ?)", (did, card_id, choice, label, iso(now), iso(after)))
             for a in actions:
                 if a['verb'] == 'calendar':
-                    slot = L.suggest(self.conn.google, card, now, minutes=30)
-                    target = dict(a['target'], start=slot['start'], end=slot['end'], title=f"◆ {a['text']}",
+                    at = slot or L.suggest(self.conn.google, card, now, minutes=30)
+                    target = dict(a['target'], start=at['start'], end=at['end'], title=f"◆ {a['text']}",
                                   description=self._block_description(card))
+                    a['when'] = at
                     db.x("INSERT INTO outbox(decision_id, card_id, kind, target, text, execute_after) "
                          "VALUES(?,?,'calendar',?,?,?)", (did, card_id, json.dumps(target), target['title'], iso(after)))
                 else:
@@ -133,7 +143,8 @@ class Actions:
             db.x("UPDATE cards SET state='decided', decided_by=?, closed_ts=?, updated_ts=? WHERE id=?",
                  (f'app:{did}', iso(now), iso(now), card_id))
         return {'decision_id': did, 'undo_until': iso(after), 'label': label,
-                'actions': [{'ch': a['verb'], 'who': a['who'], 'what': a['text']} for a in actions]}
+                'actions': [{'ch': a['verb'], 'who': a['who'], 'what': a['text'], **({'start': a['when']['start'],
+                             'end': a['when']['end']} if a.get('when') else {})} for a in actions]}
 
     @staticmethod
     def _key(a: dict) -> tuple:

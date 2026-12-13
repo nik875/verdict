@@ -305,7 +305,10 @@ function attachDrag(c) {
   c.wrap.addEventListener('pointercancel', end);
 }
 
-const sideRy = side => (side === 'left' ? -180 : side === 'front' ? 0 : 180);
+const sideRy = (side, c) => (side === 'left' || (side === 'remind' && c && isSched(c) && c.later.forSide === 'left') ? -180
+  : side === 'front' ? 0 : 180);
+const isSched = c => !!(c.later && c.later.mode === 'schedule');
+const backTo = c => (c.side === 'remind' && isSched(c) ? c.later.forSide : 'front');
 function intent(c, dir) {
   if (c.side === 'remind') return 'back';           // any swipe on the reminder screen turns it back
   // an edited option keeps that option's direction: same way sends, the other way goes back
@@ -329,7 +332,7 @@ function track(c, dx, dy) {
     stamp(c, clamp(Math.abs(dx) / THROW_PX, 0, 1), dir);
   } else {
     if (what === 'flip' && dx !== 0) setBack(c, dir);
-    const base = sideRy(c.side);
+    const base = sideRy(c.side, c);
     // a flip only turns the card in place; it never moves until the flip is complete
     setCard(c, base + Math.sign(dx) * clamp(Math.abs(dx) / TURN_PX, 0, 1) * 180);
     stamp(c, 0);
@@ -351,17 +354,18 @@ async function release(c, dx, dy, vx, cancelled) {
   const flick = Math.abs(vx) > VEL && Math.sign(vx) === Math.sign(dx) && Math.abs(dx) > 24;
   if (!cancelled && (Math.abs(dx) > need || flick)) {
     if (what === 'flip') return flip(c, dir);
-    if (what === 'back') return c.kind === 'wild' ? dismissWild(dir, dy) : flip(c, 'front');
+    if (what === 'back') return c.kind === 'wild' ? dismissWild(dir, dy) : flip(c, backTo(c));
     return play(c, dir, dx, dy, vx);
   }
   c.busy = true;  // spring back
   stamp(c, 0);
-  const base = sideRy(c.side);
+  const base = sideRy(c.side, c);
   await animate(c, { ry: c.kind === 'wild' ? 0 : base, ms: 420, ease: 'spring' });
   c.busy = false;
 }
 
 async function flip(c, to) {
+  if (c.side === 'remind' && isSched(c) && to === c.later.forSide) return turnInPlace(c, to);
   c.busy = true;
   if (to !== 'front') setBack(c, to);
   const ry = sideRy(to);
@@ -375,7 +379,7 @@ async function flip(c, to) {
 const BLANK = /\[[^\[\]\n]{1,60}\]/g;   // same rule as the server's PLACEHOLDER
 async function springBack(c) {
   stamp(c, 0);
-  await animate(c, { ry: c.kind === 'wild' ? 0 : sideRy(c.side), wrap: [0, 0, 0, 1], ms: 420, ease: 'spring' });
+  await animate(c, { ry: c.kind === 'wild' ? 0 : sideRy(c.side, c), wrap: [0, 0, 0, 1], ms: 420, ease: 'spring' });
   c.busy = false; S.locked = false;
 }
 // The card changed on the server (new messages re-drafted it) since it was dealt: nothing was sent.
@@ -385,7 +389,7 @@ async function restale(c) {
   try { d = await api(`/api/cards/${c.d.id}`); } catch (e) { toast(e.message); return springBack(c); }
   stamp(c, 0);
   if (d.state !== 'open') { toast('Already handled'); return springBack(c); }
-  c.d = d; c.fills = null; c.later = null;
+  c.d = d; c.fills = null; c.later = null; c.pick = null;
   if (DECISIONS[S.i] && DECISIONS[S.i].id === d.id) DECISIONS[S.i] = d;
   c.front.innerHTML = frontHTML(d); fitFace(c.front, 1);
   c.backSide = null; setBack(c, 'right');
@@ -398,6 +402,9 @@ async function restale(c) {
 async function play(c, dir, dx = 0, dy = 0, vx = 0) {
   c.busy = true; S.locked = true;
   let chosen = c.kind === 'wild' ? { ...c.src.v, viaVoice: true } : c.d.options[c.side];
+  if (c.kind !== 'wild' && !c.pick && chosen.actions.some(a => a.ch === 'calendar')) {
+    await springBack(c); return openSchedule(c, c.side);
+  }
   // blanks left in the text he'll send, after any edits in the message editor
   const need = [...new Set(chosen.actions.flatMap(a => (a.msg ?? a.what).match(BLANK) || []))].filter(p => !(c.fills && c.fills[p]));
   const edits = Object.fromEntries(chosen.actions.map((a, i) => [i, a.msg]).filter(([, m]) => m != null));
@@ -406,11 +413,13 @@ async function play(c, dir, dx = 0, dy = 0, vx = 0) {
   try {
     res = await api(`/api/cards/${c.d.id}/decide`, c.kind === 'wild'
       ? { choice: 'proposal', proposal_id: c.src.v.id, fills: c.fills || null, edits }
-      : { choice: c.side, fills: c.fills || null, edits, version: c.d.version });
+      : { choice: c.side, fills: c.fills || null, edits, version: c.d.version, slot: c.pick || null });
   } catch (e) {
+    if (c.pick) { c.pick = null; c.fills = null; }   // pick the time again next swipe
     if (e.status === 409 && e.detail && e.detail.stale != null) return restale(c);
     toast(e.message); await springBack(c); return;
   }
+  if (c.pick) res.actions = res.actions.map(a => a.ch === 'calendar' ? { ...a, what: `${pickWhen(c.pick)} · ${a.what}` } : a);
   chosen = { ...chosen, actions: res.actions.length ? res.actions : [{ ch: 'calendar', who: 'You', what: 'Nothing sent. You’ll handle it.' }] };
   const sgn = dir === 'left' ? -1 : 1;
   const w = app.clientWidth;
@@ -442,7 +451,7 @@ async function press(dir) {
   if (!c || c.busy || c.dragging || S.locked || (S.active && S.active.dragging)) return;
   const what = intent(c, dir);
   if (what === 'flip') flip(c, dir);
-  else if (what === 'back') c.kind === 'wild' ? dismissWild(dir) : flip(c, 'front');
+  else if (what === 'back') c.kind === 'wild' ? dismissWild(dir) : flip(c, backTo(c));
   else {
     c.busy = true;
     const sgn = dir === 'left' ? -1 : 1;
@@ -839,7 +848,7 @@ table.addEventListener('click', e => {
   if (e.target.closest('.open-thread')) openThread(c);
   else if (e.target.closest('.ta-dismiss')) skipCard(c);
   else if (e.target.closest('.ta-remind')) openRemind(c);
-  else if (e.target.closest('.rm-back')) { if (!c.busy && !S.locked) flip(c, 'front'); }
+  else if (e.target.closest('.rm-back')) { if (!c.busy && !S.locked) flip(c, backTo(c)); }
   else if (e.target.closest('[data-rm-day]')) remindSet(c, { day: e.target.closest('[data-rm-day]').dataset.rmDay });
   else if (e.target.closest('[data-rm-dur]')) remindSet(c, { dur: +e.target.closest('[data-rm-dur]').dataset.rmDur });
   else if (e.target.closest('.rm-ack')) remindSet(c, { ack: !c.later.ack });
@@ -1141,8 +1150,8 @@ function defaultLater(d) {
   return placeLater({ day, target: clamp(target, WORK[0], WORK[1] - dur), dur, deadline: spec.deadline, ack: false, why: '1 day later' });
 }
 function remindHTML(c) {
-  const d = c.d, L = c.later, ack = d.later.ack;
-  const first = addDays(d.later.arrived.day, 1) < NOW.day ? NOW.day : addDays(d.later.arrived.day, 1);
+  const d = c.d, L = c.later, ack = d.later.ack, sched = L.mode === 'schedule';
+  const first = sched ? NOW.day : addDays(d.later.arrived.day, 1) < NOW.day ? NOW.day : addDays(d.later.arrived.day, 1);
   const days = [0, 1, 2, 3].map(k => addDays(first, k));
   const hours = []; for (let h = DAY_START; h <= DAY_END; h += 60) hours.push(h);
   const pct = m => ((m - DAY_START) / (DAY_END - DAY_START)) * 100;
@@ -1152,9 +1161,12 @@ function remindHTML(c) {
   }).join('');
   const why = L.edge ? `${L.why} · ${L.edge.e === L.s ? 'right after' : 'right before'} ${esc(L.edge.t)}` : `${L.why} · open time`;
   const firstName = ack.who.split(' ')[0];
+  const o = sched && d.options[L.forSide];
+  const event = sched && (o.actions.find(a => a.ch === 'calendar') || {}).what;
+  const reply = sched && o.actions.find(a => a.ch !== 'calendar');
   return `<div class="body">
-      <div class="rm-head"><button class="rm-back" type="button" aria-label="Back to the decision">‹ Back</button><span class="tag">${BELL_SVG}Remind me</span></div>
-      <h2 class="title rm-title">◆ Decide: ${esc(d.title)}</h2>
+      <div class="rm-head"><button class="rm-back" type="button" aria-label="${sched ? 'Back to the option' : 'Back to the decision'}">‹ Back</button><span class="tag">${sched ? CH.calendar.icon.replace('<svg', '<svg class="tag-ic"') + 'Schedule' : BELL_SVG + 'Remind me'}</span></div>
+      <h2 class="title rm-title">${sched ? esc(event || 'Call') : '◆ Decide: ' + esc(d.title)}</h2>
       <div class="rm-when">${dayName(L.day, 'long')} · ${range(L.s, L.e)} <small>CT</small></div>
       <div class="rm-why">${why}</div>
       <div class="rm-chips" role="group" aria-label="Day">${days.map(x => `<button type="button" class="chip-btn ${x === L.day ? 'on' : ''}" data-rm-day="${x}">${dayName(x)} ${+x.slice(8)}</button>`).join('')}</div>
@@ -1164,10 +1176,11 @@ function remindHTML(c) {
         ${blocks}
         <div class="rm-block" style="top:${pct(L.s)}%;height:${Math.max(pct(L.e) - pct(L.s), 2.4)}%"><span>◆ ${range(L.s, L.e)}</span></div>
       </div>
-      <button type="button" class="rm-ack ${L.ack ? 'on' : ''}" aria-pressed="${L.ack}">
+      ${sched ? (reply ? `<div class="rm-reply"><span>${esc(reply.who)} gets:</span> <em>“${esc(fillTime(reply.msg ?? reply.what, L))}”</em></div>` : '')
+      : `<button type="button" class="rm-ack ${L.ack ? 'on' : ''}" aria-pressed="${L.ack}">
         <span class="rm-box"></span><span>Let ${esc(firstName)} know: <em>“${esc(ackText(L))}”</em></span>
-      </button>
-      <button type="button" class="rm-go">Remind me ${dayName(L.day)} ${hm(L.s)} ${ap(L.s)}</button>
+      </button>`}
+      <button type="button" class="rm-go">${sched ? 'Schedule' : 'Remind me'} ${dayName(L.day)} ${hm(L.s)} ${ap(L.s)}</button>
     </div>`;
 }
 function rerenderRemind(c) {
@@ -1177,7 +1190,7 @@ function rerenderRemind(c) {
 function openRemind(c) {
   if (c && c.teaching) stopTeach(c);
   if (!c || c.busy || c.dragging || S.locked || S.wild || c.side !== 'front') return;
-  c.later = c.later || defaultLater(c.d);
+  c.later = c.later && !isSched(c) ? c.later : defaultLater(c.d);
   c.backSide = null;
   setBack(c, 'remind');
   flip(c, 'remind');
@@ -1195,8 +1208,47 @@ function remindSet(c, ch) {
   }
   rerenderRemind(c);
 }
+/* ---------- Schedule: an option that books time (a call) picks the slot on the same screen as Remind me ---------- */
+const TIME_BLANK = /time|when|date|day|slot/i;
+const pickWhen = p => `${dayName(p.day, 'long')}, ${range(p.m, p.m + p.minutes)}`;
+const timePhrase = L => `${dayName(L.day, 'long')} at ${hm(L.s)} ${ap(L.s)} CT`;
+const fillTime = (text, L) => text.replace(BLANK, b => (TIME_BLANK.test(b) ? timePhrase(L) : b));
+function defaultSchedule(side) {
+  let day = addDays(NOW.day, 1);
+  while ([0, 6].includes(new Date(day + 'T12:00:00Z').getUTCDay())) day = addDays(day, 1);   // a working day
+  return placeLater({ day, target: 11 * 60, dur: 30, deadline: null, ack: false, why: 'next working day',
+                      mode: 'schedule', forSide: side });
+}
+// swap the back face at the card's edge, so the option and its schedule screen trade places without a full flip
+async function turnInPlace(c, to) {
+  c.busy = true; S.locked = true;
+  const sgn = sideRy(c.side, c) < 0 ? -1 : 1;
+  buzz(8);
+  await animate(c, { ry: sgn * 90, ms: 200, ease: 'inOut' });
+  c.backSide = null; setBack(c, to);
+  c.side = to;
+  await animate(c, { ry: sgn * 180, ms: 300, ease: 'out' });
+  c.busy = false; S.locked = false;
+}
+async function openSchedule(c, side) {
+  c.later = defaultSchedule(side);
+  await turnInPlace(c, 'remind');
+  announce(`Pick a time. Suggested: ${remindWhen(c.later)}. Tap Schedule to send.`);
+}
+async function confirmSchedule(c) {
+  const L = c.later, side = L.forSide;
+  const fills = { ...(c.fills || {}) };
+  for (const a of c.d.options[side].actions)
+    for (const b of (a.msg ?? a.what).match(BLANK) || []) if (TIME_BLANK.test(b) && !fills[b]) fills[b] = timePhrase(L);
+  c.fills = fills;
+  c.pick = { day: L.day, m: L.s, minutes: L.dur };
+  c.backSide = null; setBack(c, side);
+  c.side = side;
+  return play(c, side);
+}
 async function confirmRemind(c) {
   if (!c || c.side !== 'remind' || c.busy || S.locked) return;
+  if (isSched(c)) return confirmSchedule(c);
   const d = c.d, L = c.later, ack = d.later.ack;
   c.busy = true; S.locked = true;
   try {

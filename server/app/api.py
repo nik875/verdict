@@ -52,6 +52,7 @@ class Decide(BaseModel):
     fills: dict[str, str] | None = None
     edits: dict[int, str] | None = None   # action index -> text, from the message editor
     version: int | None = None        # the card version the phone showed; an option from an older one is refused
+    slot: dict | None = None          # {day, m, minutes}: the time Chris picked for the option's calendar action
 
 
 class Revise(BaseModel):
@@ -206,8 +207,16 @@ def create_app(sim=None, ticker: bool = True, signing_secret: str | None = None,
 
     @api.post('/api/cards/{cid}/decide')
     def decide(cid: str, body: Decide):
+        slot = None
+        if body.slot:
+            try:
+                start = D.datetime.fromisoformat(body.slot['day']).replace(tzinfo=CENTRAL) + \
+                    D.timedelta(minutes=int(body.slot['m']))
+                slot = {'start': iso(start), 'minutes': int(body.slot.get('minutes') or 30)}
+            except (KeyError, TypeError, ValueError):
+                raise HTTPException(400, 'slot needs day, m and minutes')
         return run(S().actions.decide, cid, body.choice, fills=body.fills, proposal_id=body.proposal_id,
-                   edits=body.edits, version=body.version)
+                   edits=body.edits, version=body.version, slot=slot)
 
     @api.post('/api/cards/{cid}/dismiss')
     def dismiss(cid: str):

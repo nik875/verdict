@@ -34,6 +34,7 @@ from .timeutil import iso, local, local_midnight, parse
 BATCH_S = 60
 WINDOW_D = 7
 CONTEXT_N = 12
+PEOPLE_REGULAR_N = 5
 FRAME_MAX = 25
 PARALLEL = 8          # conversations whose model calls run at once
 MUTED = ('later', 'dismissed')
@@ -58,10 +59,41 @@ def frame_input(db, msgs: list[dict], existing: dict | None = None) -> str:
     if prior:
         parts += ['', 'PRIOR MESSAGES IN THIS THREAD (context only):'] + [fmt(m, 500) for m in prior]
     parts += ['', 'BURST:'] + [fmt(m) for m in msgs]
+    people = [people_line(db, name, m0['ts']) for name in dict.fromkeys(m['sender'] for m in msgs if not m['is_chris'])]
+    if people:
+        parts += ['', 'PEOPLE IN THE BURST (from Chris\'s message history, for how to refer to them):'] + people
     s = '\n'.join(parts)
     if existing:
         s += f"\n\nEXISTING CARD (already shown to Chris): {existing['title']} — {existing['summary']}"
     return s
+
+
+def first_name(name: str) -> str:
+    return (name or '').split()[0].lower() if (name or '').split() else ''
+
+
+def people_line(db, name: str, before_ts: str) -> str:
+    """How well Chris knows a sender, from the message store alone: `new` (nothing earlier on record), `regular` (they
+    have written before in conversations Chris also writes in, PEOPLE_REGULAR_N times or more) or `occasional`. Also
+    names everyone else on record with the same first name, so the card never says just "Ali" when there are two."""
+    r = db.one('SELECT COUNT(*) n, MIN(ts) first, COUNT(DISTINCT conv_id) convs FROM messages WHERE sender=? AND ts<?',
+               (name, before_ts))
+    shared = db.one('SELECT COUNT(DISTINCT m.conv_id) n FROM messages m WHERE m.sender=? AND m.ts<? AND EXISTS '
+                    '(SELECT 1 FROM messages c WHERE c.conv_id=m.conv_id AND c.is_chris=1)', (name, before_ts))['n']
+    if not r['n']:
+        line = f'- {name}: new. No earlier messages from them on record.'
+    else:
+        kind = 'regular' if shared and r['n'] >= PEOPLE_REGULAR_N else 'occasional'
+        line = (f"- {name}: {kind}. {r['n']} earlier messages since {local(parse(r['first'])).strftime('%b %-d')}, in "
+                f"{r['convs']} conversation(s), {shared} of them with Chris writing too.")
+    fn = first_name(name)
+    if fn and fn != 'chris':
+        same = [x['sender'] for x in db.all('SELECT DISTINCT sender FROM messages WHERE sender<>? AND is_chris=0 '
+                                             'AND sender LIKE ?', (name, fn + '%'))
+                if first_name(x['sender']) == fn]
+        if same:
+            line += f" Others with the same first name: {', '.join(sorted(same)[:5])}."
+    return line
 
 
 def route_input(db, cands: list[dict], before: list[dict], batch: list[dict]) -> str:
