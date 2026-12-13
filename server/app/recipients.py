@@ -6,7 +6,8 @@ Resolution order for `slack`:
   2. a channel name in any connected workspace;
   3. a person, by full name or a unique first name, in the card's workspace first, then the others (sent as a DM).
 For `email`: the asker or the thread's sender means a reply in the thread; another address must be a known
-correspondent. `calendar` is Chris's own calendar. Every other network (Beeper) isn't connected yet.
+correspondent, and a name must match exactly one correspondent's name (full, or a unique first name). A name with no
+address on file that is a Slack person goes to them as a Slack DM instead. `calendar` is Chris's own calendar. Every other network (Beeper) isn't connected yet.
 """
 from __future__ import annotations
 
@@ -102,7 +103,30 @@ def resolve(db, conn, ctx: dict, action: dict) -> dict:
         known = db.one("SELECT 1 FROM messages WHERE source='email' AND lower(sender_id) LIKE ?", (f'%{addr}%',))
         if known:
             return dict(out, who=addr, target={'type': 'email', 'to': addr, 'subject': ctx.get('conv_title') or ''})
+    else:
+        hit = _email_person(db, to)
+        if hit:
+            return dict(out, who=hit[0], target={'type': 'email', 'to': hit[1], 'subject': ctx.get('conv_title') or ''})
+        # a colleague named in an email card: no address on file, but they're on Slack, so DM them there
+        p = _slack_person(conn, ctx['account'], to)
+        if p:
+            acc, (uid, name) = p
+            return dict(out, verb='slack', who=name, target={'type': 'slack', 'account': acc, 'user': uid})
     return dict(out, blocked=f"Can't email {to}: not a known correspondent")
+
+
+def _email_person(db, name: str):
+    """(display name, address) of the one email correspondent with this full or first name, else None."""
+    n = norm(name)
+    pairs = [(r['sender'], email_addr(r['sender_id'])) for r in db.all(
+        "SELECT DISTINCT sender, sender_id FROM messages WHERE source='email' AND is_chris=0")]
+    pairs = [(nm, a) for nm, a in pairs if nm and '@' in a]
+    for match in (lambda nm: norm(nm) == n, lambda nm: norm(nm).split(' ')[0] == n):
+        hits = {a: nm for nm, a in pairs if match(nm)}
+        if len(hits) == 1:   # one address, however many spellings of the name
+            a, nm = hits.popitem()
+            return nm, a
+    return None
 
 
 def resolve_all(db, conn, ctx: dict, actions: list[dict]) -> list[dict]:

@@ -32,6 +32,23 @@ def test_resolve_order(sim):
     assert 'blocked' in r
     r = resolve(sim.db, conn, ctx, {'verb': 'email', 'to': 'stranger@example.com', 'text': 'x'})
     assert 'blocked' in r
+    r = resolve(sim.db, conn, ctx, {'verb': 'email', 'to': 'Nobody McNoone', 'text': 'x'})
+    assert 'blocked' in r
+    # a colleague named in an email draft, with no address on file: a Slack DM instead of a blocked email
+    r = resolve(sim.db, conn, ctx, {'verb': 'email', 'to': IDS.quiet_name, 'text': 'x'})
+    assert 'blocked' not in r and r['target']['type'] in ('email', 'slack')
+    if r['target']['type'] == 'slack':
+        assert r['verb'] == 'slack' and r['who'] == IDS.quiet_name
+    # an email correspondent's name resolves to their address
+    row = next((x for x in sim.db.all("SELECT sender, sender_id FROM messages WHERE source='email' AND is_chris=0 "
+                                      "AND sender_id LIKE '%@%'") if x['sender'] and ' ' in x['sender']), None)
+    if row:
+        from app.recipients import email_addr
+        hits = {email_addr(x['sender_id']) for x in sim.db.all(
+            "SELECT sender_id FROM messages WHERE source='email' AND is_chris=0 AND sender=?", (row['sender'],))}
+        if len(hits) == 1:
+            r = resolve(sim.db, conn, ctx, {'verb': 'email', 'to': row['sender'], 'text': 'x'})
+            assert r['target'] == {'type': 'email', 'to': hits.pop(), 'subject': ctx.get('conv_title') or ''}
     r = resolve(sim.db, conn, ctx, {'verb': 'discord', 'to': 'x', 'text': 'x'})
     assert r['blocked'] == "Discord isn't connected yet"
 

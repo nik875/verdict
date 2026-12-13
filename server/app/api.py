@@ -245,4 +245,4 @@ def create_app(sim: SimApp | None = None, ticker: bool = True, signing_secret: s
     return api
 
 
-app = create_app(auth=True)
+app = create_app(auth=os.environ.get('AUTH', 'on') != 'off')   # AUTH=off: no sign-in, for local testing

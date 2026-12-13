@@ -32,7 +32,8 @@ export AUTH_USERS_FILE=$PWD/users.htpasswd SESSION_SECRET=$(openssl rand -base64
 Environment variables:
 
 - `AUTH_USERS_FILE`, `SESSION_SECRET`: the sign-in page (`app/auth.py`, spec in `../SETUP-SPEC.md`). Required.
-  `AUTH_COOKIE_SECURE=0` lets the cookie work over plain http on localhost.
+  `AUTH_COOKIE_SECURE=0` lets the cookie work over plain http on localhost. `AUTH=off` turns the sign-in off entirely,
+  for local testing only.
 
 - `SIM_START`: ISO start time of the simulated clock. Defaults to Thu Dec 10 2026, 08:00 Central.
 - `SIM_SPEED`: how fast the clock runs (1 = real time).
