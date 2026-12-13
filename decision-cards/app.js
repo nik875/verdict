@@ -22,6 +22,10 @@ async function api(path, body) {
   const r = await fetch(path, body === undefined ? {} : {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
   });
+  if (r.status === 401) {   // signed out (or the account was removed): back to the sign-in page
+    location.href = '/login?next=' + encodeURIComponent(location.pathname + location.search);
+    throw new Error('Signed out');
+  }
   const data = await r.json().catch(() => ({}));
   if (!r.ok) { const e = new Error(errText(data.detail)); e.status = r.status; e.detail = data.detail; throw e; }
   return data;

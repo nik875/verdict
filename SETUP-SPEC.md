@@ -7,7 +7,8 @@ Chris gets **a link and credentials** for an account we created. The app guides 
 
 ## Screens
 
-1. **Sign in.** Username and password for the pre-made account.
+1. **Sign in.** Username and password for the pre-made account. **Built** (see "Sign-in" below). Until he signs in,
+   nothing else on the server can be reached.
 2. **Welcome.**
    - Title: "Welcome to Verdict".
    - One line below it: "Connect your Equistamp, MAIP, and Gmail workspaces".
@@ -19,6 +20,27 @@ Chris gets **a link and credentials** for an account we created. The app guides 
 4. **Notifications.** Shown when the app is opened from the Home Screen, or after Continue. One button triggers the
    iOS permission prompt.
 5. **Today's cards.** The cards so far today. With no cards: **"Looks like you're caught up!"**
+
+## Sign-in
+
+Built in `server/app/auth.py` and `server/app/login.html`, from standard parts only:
+
+- **Accounts:** an htpasswd file with bcrypt hashes (`AUTH_USERS_FILE`). We make them right before deployment:
+  `cd server && .venv/bin/python -m app.auth chris builder >> users.htpasswd` prints a random password for each, once.
+  `htpasswd -nB <user>` from Apache's tools makes the same lines. The file is re-read when it changes, so adding or
+  removing an account needs no restart, and removing one signs it out at once.
+- **Session:** Starlette's `SessionMiddleware`, a signed cookie (`SESSION_SECRET`), HttpOnly, Secure, SameSite=Lax,
+  90 days. Keep `SESSION_SECRET` the same across deploys, or every deploy signs him out.
+- **The gate:** every path needs a session except `/login`, `/logout`, `/slack/events` (checked with Slack's signing
+  secret instead), and what the sign-in page and Add to Home Screen load (`/manifest.webmanifest`, `/icon.svg`,
+  `/fonts.css`, `/fonts/*`). A page redirects to `/login?next=…`, and he lands back where he was. `/api/*` answers 401,
+  and the deck then goes to the sign-in page.
+- **Fails closed:** with no `AUTH_USERS_FILE` or `SESSION_SECRET`, every request gets 503 "Sign-in isn't set up".
+- **Wrong password:** "That username and password don't match.", and the username is kept. There is no rate limit;
+  the generated passwords are long enough not to need one.
+- **Not built yet:** a sign-out button, password change and reset. We re-issue a password if one is lost.
+- **OAuth callbacks** (Google, Slack) are behind the gate too. The callback ties the approval to the signed-in account
+  through the OAuth `state`, so whichever browser finished it, the connector lands on his account.
 
 ## Notes
 

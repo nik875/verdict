@@ -15,8 +15,8 @@ are in `eval/pipeline/`.
   - **Beeper networks (Discord, WhatsApp, LinkedIn, X):** **deferred.** An optional Mac companion, not being built
     now.
 - **What Chris does:**
-  1. Add to Home Screen.
-  2. Sign in with Google.
+  1. Sign in with the username and password we give him (`SETUP-SPEC.md`).
+  2. Connect Google.
   3. Tap "Connect Slack" and approve on Slack's own screen, once per workspace.
   4. Allow notifications.
 
@@ -251,10 +251,10 @@ The prototype's `DECISIONS` array becomes the server's card JSON (the APP-SPEC s
 | `GET /auth/google`, `/auth/slack` (+ callbacks) | Sign-in, and connecting a Slack workspace (repeatable) |
 | `POST /slack/events` | Slack Events API |
 
-**Auth:** Sign in with Google, accepting **only** `<ceo email>`, plus one builder account in a read-only
-support role if Chris agrees. The session is an HttpOnly, Secure, SameSite=Lax cookie lasting 90 days. iOS keeps a
-home-screen PWA's storage separate from Safari's, so **sign-in must happen inside the installed app**, after Add to
-Home Screen. The onboarding page enforces that order.
+**Auth (built, `server/app/auth.py`):** a username and password page in front of everything, for accounts we create
+(an htpasswd file with bcrypt hashes). Google is a connector, not the login. The session is Starlette's signed cookie,
+HttpOnly, Secure, SameSite=Lax, lasting 90 days. iOS keeps a home-screen PWA's storage separate from Safari's, so the
+installed app signs in again; the saved password makes that one Face ID tap. Details: `SETUP-SPEC.md`, "Sign-in".
 
 ## 5. Push notifications
 
@@ -335,7 +335,8 @@ sessions(id, email, created_at, expires_at)
 
 1. Open `decide.<domain>` in Safari. It shows a single "Add to Home Screen" instruction (with a picture of the Share
    button).
-2. Open the app from the Home Screen. **Sign in with Google**: one consent screen covering Calendar and Gmail.
+2. **Sign in** with the username and password we gave him, then **Connect Google**: one consent screen covering
+   Calendar and Gmail. (Superseded by `SETUP-SPEC.md`.)
 3. **Connect Slack**: Slack's own Allow screen. Then **Add another workspace** for MAIP: the same screen again.
 4. **Turn on notifications**: the iOS prompt.
 5. A card count appears: "Found N things from today". These are today's unanswered asks.
@@ -348,8 +349,8 @@ allowlist.
 In scope now: **Slack, Google (Calendar and Gmail), the app, push, voice, the agent pipeline, and sends.** The Beeper
 companion is deferred.
 
-1. **Base:** VM, compose, tunnel and domain; FastAPI serving `decision-cards/` over HTTPS; SQLite schema; Google
-   sign-in and session.
+1. **Base:** VM, compose, tunnel and domain; FastAPI serving `decision-cards/` over HTTPS; SQLite schema; username and
+   password sign-in and session (done: `server/app/auth.py`).
 2. **Agent pipeline:**
    - Run the model through `claude -p` (`server/app/claude_cli.py`, `LLM=claude`). Done.
    - Batcher, router, framer, recipient resolution, card store.

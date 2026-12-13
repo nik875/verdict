@@ -11,6 +11,10 @@ eval/.scratch/
 server/data/
 .claude/worktrees/
 
+# Sign-in accounts and server secrets
+*.htpasswd
+*.env
+
 # Hackathon data and anything derived from it: never commit
 private/
 data/

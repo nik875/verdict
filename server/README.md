@@ -22,10 +22,17 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 export HACKATHON_DATA=/path/to/data           # the unzipped export
 export HACKATHON_PRIVATE=/path/to/private     # holds roster.md
 .venv/bin/python -m pytest -q tests          # all on stubs, about 2 s
+
+# sign-in: without these every request gets 503
+.venv/bin/python -m app.auth me >> users.htpasswd   # prints a random password, once
+export AUTH_USERS_FILE=$PWD/users.htpasswd SESSION_SECRET=$(openssl rand -base64 32) AUTH_COOKIE_SECURE=0
 .venv/bin/uvicorn app.api:app --port 8765    # then open http://localhost:8765
 ```
 
 Environment variables:
+
+- `AUTH_USERS_FILE`, `SESSION_SECRET`: the sign-in page (`app/auth.py`, spec in `../SETUP-SPEC.md`). Required.
+  `AUTH_COOKIE_SECURE=0` lets the cookie work over plain http on localhost.
 
 - `SIM_START`: ISO start time of the simulated clock. Defaults to Thu Dec 10 2026, 08:00 Central.
 - `SIM_SPEED`: how fast the clock runs (1 = real time).

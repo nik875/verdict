@@ -5,7 +5,8 @@ Run the simulation (historical stubs, stub model, simulated clock):
 Env: SIM_START (ISO, default Thu Dec 10 08:00 CT), SIM_SPEED (default 1), SIM_PAUSED (1 to start paused),
      SLACK_SIGNING_SECRET (verifies /slack/events; unset in the sim).
 
-There is no login in the sim. In production the app sits behind the tunnel with a session cookie (BACKEND-PLAN.md).
+`app` (what uvicorn serves) is behind the sign-in page in app/auth.py: set AUTH_USERS_FILE and SESSION_SECRET, or every
+request gets 503. create_app() without auth=True (the tests) has no sign-in.
 """
 from __future__ import annotations
 
@@ -66,7 +67,8 @@ class SimCtl(BaseModel):
     paused: bool | None = None
 
 
-def create_app(sim: SimApp | None = None, ticker: bool = True, signing_secret: str | None = None) -> FastAPI:
+def create_app(sim: SimApp | None = None, ticker: bool = True, signing_secret: str | None = None,
+               auth: bool = False) -> FastAPI:
     state = {'sim': sim, 'stop': threading.Event()}
 
     def S() -> SimApp:
@@ -97,6 +99,9 @@ def create_app(sim: SimApp | None = None, ticker: bool = True, signing_secret: s
         state['stop'].set()
 
     api = FastAPI(title='Decision Deck', lifespan=lifespan)
+    if auth:
+        from .auth import install
+        install(api)
 
     def run(fn, *a, **k):
         s = S()
@@ -235,4 +240,4 @@ def create_app(sim: SimApp | None = None, ticker: bool = True, signing_secret: s
     return api
 
 
-app = create_app()
+app = create_app(auth=True)
