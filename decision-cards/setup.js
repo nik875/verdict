@@ -244,10 +244,17 @@
         const input = el.querySelector('.setup-name input'), go = el.querySelector('.setup-primary');
         const ready = () => { name = input.value; go.disabled = !name.trim(); };
         input.oninput = ready; ready();
+        // a Connect leaves the page for Google or Slack: the name typed so far is saved first, so it's there on return
+        el.querySelectorAll('a.conn').forEach(a => a.onclick = async ev => {
+          if (!name.trim() || name.trim() === st.name) return;
+          ev.preventDefault();
+          try { st = await call('/api/setup/name', { name: name.trim() }); } catch (_) {}
+          location.href = a.href;
+        });
         go.onclick = async () => {
           if (!name.trim()) return input.focus();
           go.disabled = true;
-          try { st = await call('/api/setup/name', { name: name.trim() }); }
+          try { st = await call('/api/setup/name', { name: name.trim() }); name = st.name || name; }
           catch (_) { error = 'Couldn’t save your name. Try again.'; go.disabled = false; return show(); }
           error = null; done('welcome');
         };
