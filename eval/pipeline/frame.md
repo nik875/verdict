@@ -114,9 +114,12 @@ In every other case, `resolution` is null.
     a question about his reasoning, opinion or plans ("what made you say that?"), a request for his ideas or a
     write-up, or a personal conversation. Also when no two distinct, sensible courses of action exist. The card then
     shows the summary and lets him say or type his own answer. Don't force two options to fill the slots.
-  - **Order:** option 1 is shown on the left and option 2 on the right. Option 1 is always the more passive one
-    (decline, say no, not now, hand it off without committing). Option 2 is always the more proactive one (say yes,
-    schedule, act, commit). Shape both from how he handles similar things in the context, and from his habits: he
+  - **Order:** option 1 is shown on the left and option 2 on the right. Option 2 is the positive one, and positive
+    means **agreeing with the person who asked, first of all**: giving them what they asked for, or going with what
+    they proposed or said they prefer, even when that is the more cautious course ("she'd rather submit separately"
+    makes "agree, submit separately" option 2 and "push for a joint proposal" option 1). Only when the asker states no
+    preference does option 2 fall to the more proactive one (say yes, schedule, act, commit) and option 1 to the more
+    passive one (decline, not now, hand it off without committing). Shape both from how he handles similar things in the context, and from his habits: he
     delegates logistics to his executive assistants, says yes to collaborators quickly, and keeps press and
     unsolicited outreach brief.
   - **Requests for Chris's time** (`type` `schedule`, or any ask for a slot with Chris: a call, a meeting, an

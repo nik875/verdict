@@ -8,7 +8,7 @@ import corpus as K
 import llm
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-PROMPT_VERSION = 'frame-v10'
+PROMPT_VERSION = 'frame-v11'
 SYSTEM = open(os.path.join(HERE, 'frame.md')).read().replace('{ROSTER}', K.ROSTER)
 
 VERBS = ['slack', 'discord', 'whatsapp', 'linkedin', 'x', 'email', 'calendar']
