@@ -8,7 +8,7 @@ import corpus as K
 import llm
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-PROMPT_VERSION = 'frame-v9'
+PROMPT_VERSION = 'frame-v10'
 SYSTEM = open(os.path.join(HERE, 'frame.md')).read().replace('{ROSTER}', K.ROSTER)
 
 VERBS = ['slack', 'discord', 'whatsapp', 'linkedin', 'x', 'email', 'calendar']
@@ -46,9 +46,16 @@ REVISE_NOTE = ("\n\nYOUR DRAFT CARD:\n{draft}\n\nREVIEW: a reader who saw only t
 # The summary must fit at a glance: at most a tweet. A longer one goes back to the writer with this note (appended, like
 # the review, so the cached prefix holds) until it fits or the tries run out; it is never cut.
 SUMMARY_MAX = 280
-SHORTEN_NOTE = ("\n\nYOUR CARD:\n{draft}\n\nThe summary is {n} characters; the limit is {max}. Write the card again with "
-                "the summary at most {max} characters: drop background and process first, keep who wants what and the "
-                "fact he needs to decide. Never cut a sentence off. Everything else stays as it was.")
+FIX_NOTE = ("\n\nYOUR CARD:\n{draft}\n\nThis card can't be shown yet. {notes} Write the card again with that fixed; "
+            "everything else stays as it was.")
+SHORTEN_NOTE = ("The summary is {n} characters; the limit is {max}. Cut it to at most {max}: drop background and process "
+                "first, keep who wants what and the fact he needs to decide. Never cut a sentence off.")
+# A suggested send the app can't deliver (a person or chat it can't find, a service not connected) makes the option
+# invalid: it goes back with the reason. Still invalid after the tries, the card shows no options.
+BLOCKED_NOTE = ("These suggested sends can't go:\n{problems}\nUse the exact name of a person or chat from the "
+                "conversation or the roster, or another connected way to reach them. If nobody reachable can do it, "
+                "give no options.")
+
 SCHEMA = {'type': 'object', 'additionalProperties': False, 'required': ['is_ask', 'ask_reason', 'resolution', 'card'],
           'properties': {'is_ask': {'type': 'boolean'}, 'ask_reason': {'type': 'string'},
                          'resolution': {'type': ['string', 'null']},

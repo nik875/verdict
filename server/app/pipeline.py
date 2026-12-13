@@ -70,7 +70,7 @@ def frame_input(db, msgs: list[dict], existing: dict | None = None) -> str:
     return s
 
 
-SHORTEN_TRIES = 2   # times a summary over the limit goes back to the writer
+FIX_TRIES = 2   # times a card breaking a hard rule (summary length, a send that can't go) goes back to the writer
 
 
 def card_text(card: dict, known: list[str] = ()) -> str:
@@ -215,19 +215,41 @@ class Pipeline:
                 f"- {p['where']}: {p['issue']} ({p['ask']})" for p in problems))
             out = self._again(convo, out)
             out['card'].setdefault('review', problems)
-        # too long for a glance: back to the writer, never cut
-        for _ in range(SHORTEN_TRIES):
+        # Hard rules, checked here rather than trusted: a summary too long for a glance (never cut), and a suggestion
+        # that sends to someone or somewhere the app can't reach. Either goes back to the writer with the reason.
+        ctx = card_context(self.db, msgs[-1]['conv_id'])
+        for _ in range(FIX_TRIES):
             card = out.get('card') if out.get('is_ask') else None
-            if not card or len(card.get('summary') or '') <= C.SUMMARY_MAX:
+            if not card:
                 break
-            convo += C.SHORTEN_NOTE.format(draft=json.dumps(card, indent=1, ensure_ascii=False),
-                                           n=len(card['summary']), max=C.SUMMARY_MAX)
+            notes, blocked = [], self._blocked(card, ctx)
+            if len(card.get('summary') or '') > C.SUMMARY_MAX:
+                notes.append(C.SHORTEN_NOTE.format(n=len(card['summary']), max=C.SUMMARY_MAX))
+            if blocked:
+                notes.append(C.BLOCKED_NOTE.format(problems='\n'.join(blocked)))
+            if not notes:
+                break
+            convo += C.FIX_NOTE.format(draft=json.dumps(card, indent=1, ensure_ascii=False), notes=' '.join(notes))
             prev = out
             out = self._again(convo, out)
             if out is prev:
                 break
             if problems:
                 out['card'].setdefault('review', problems)
+        card = out.get('card') if out.get('is_ask') else None
+        if card and card.get('options') and self._blocked(card, ctx):
+            # still sends somewhere it can't: no suggestion beats an invalid one (Chris says or types what he wants)
+            print(f"options dropped, still blocked: {self._blocked(card, ctx)}", flush=True)
+            card['options'] = []
+        return out
+
+    def _blocked(self, card: dict, ctx: dict) -> list[str]:
+        """Why any of the card's suggested sends can't go: an unknown person or chat, a service not connected."""
+        out = []
+        for o in card.get('options') or []:
+            for a in resolve_all(self.db, self.conn, ctx, o.get('actions') or []):
+                if a.get('blocked'):
+                    out.append(f"- \"{o.get('short') or o.get('label')}\": {a['verb']} to \"{a.get('to')}\": {a['blocked']}")
         return out
 
     def _again(self, convo: str, out: dict) -> dict:

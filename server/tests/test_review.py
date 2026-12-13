@@ -10,8 +10,8 @@ from app.ui import ui_card
 
 CARD = {'type': 'general', 'title': 'Grant meeting', 'summary': 'She will meet both of them about a smaller grant.',
         'asker': 'Someone', 'deadline': None, 'deadline_quote': None,
-        'options': [{'short': 'No', 'label': 'Say no.', 'actions': [{'verb': 'slack', 'to': 'x', 'text': 'No.'}]},
-                    {'short': 'Yes', 'label': 'Say yes.', 'actions': [{'verb': 'slack', 'to': 'x', 'text': 'Yes.'}]}]}
+        'options': [{'short': 'No', 'label': 'Say no.', 'actions': [{'verb': 'calendar', 'to': 'me', 'text': 'No.'}]},
+                    {'short': 'Yes', 'label': 'Say yes.', 'actions': [{'verb': 'calendar', 'to': 'me', 'text': 'Yes.'}]}]}
 
 
 class Fake:
@@ -116,3 +116,30 @@ def test_summary_still_long_after_the_tries_is_kept_whole(sim):
     out = Pipeline(sim.db, sim.app.conn, llm, None)._frame(_msgs(sim))
     assert out['card']['summary'] == long['summary']   # never cut
     assert sum(s == C.FRAME_SYSTEM for s, _, _ in llm.calls) == 3
+
+
+def test_ask_answers_from_the_card_messages(sim):
+    """The "?" chat: a question about a card goes to the model with the card, its messages and the chat so far."""
+    from app.stubs.llm_stub import StubLLM
+    cid = next(c for c in sim.cards(state='open'))['id']
+    llm = sim.actions.llm = StubLLM()
+    out = sim.actions.ask(cid, 'Who is she?', [{'q': 'What is this about?', 'a': 'A press call.'}])
+    assert out['answer'].startswith('stub:')
+    user = llm.calls[-1]['user']
+    assert 'CARD:' in user and 'THIS CONVERSATION:' in user and 'QUESTION:\nWho is she?' in user
+    assert 'Chris: What is this about?\nYou: A press call.' in user
+
+
+def test_send_to_someone_unknown_is_sent_back_with_the_reason(sim):
+    """A suggestion that would show "Can't find X" is invalid: back to the writer with why; still bad, no options."""
+    bad = copy.deepcopy(CARD)
+    bad['options'][0]['actions'] = [{'verb': 'slack', 'to': 'Nobody Atall', 'text': 'Hi.'}]
+    llm = Seq([bad, CARD])
+    out = Pipeline(sim.db, sim.app.conn, llm, None)._frame(_msgs(sim))
+    assert out['card']['options'] == CARD['options']
+    writes = [u for s, u, _ in llm.calls if s == C.FRAME_SYSTEM]
+    assert "Can't find Nobody Atall on Slack" in writes[1]
+
+    llm = Seq([bad] * 5)
+    out = Pipeline(sim.db, sim.app.conn, llm, None)._frame(_msgs(sim))
+    assert out['card']['options'] == []
