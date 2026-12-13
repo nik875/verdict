@@ -6,7 +6,9 @@ self.addEventListener('activate', e => e.waitUntil(
   caches.keys().then(keys => Promise.all(keys.map(k => caches.delete(k)))).then(() => self.clients.claim())
 ));
 self.addEventListener('fetch', e => {
-  if (e.request.method !== 'GET' || new URL(e.request.url).pathname.startsWith('/api/')) return;
+  const path = new URL(e.request.url).pathname;
+  // Leave the worker's own update check and the API to the browser, so an update is never answered by this worker.
+  if (e.request.method !== 'GET' || path.startsWith('/api/') || path.endsWith('/sw.js')) return;
   e.respondWith(fetch(e.request, { cache: 'no-cache' }));
 });
 
