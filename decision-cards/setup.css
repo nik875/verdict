@@ -87,6 +87,7 @@ a.conn:active { opacity: .8; }
 
 /* Tutorial (app.js runTutorial): the sample card, a coach line under it, and a label + Skip in the top bar. */
 .app.in-tutorial .count, .app.in-tutorial .avatar { visibility: hidden; }
+.app.in-tutorial .deck-slot, .app.in-tutorial .slot:not(.tut), .app.in-tutorial .end { visibility: hidden; }   /* the real queue stays out of sight */
 .tut-bar {
   position: absolute; inset: 0 14px; display: flex; align-items: center; justify-content: center;
   font: 500 13px/1 var(--sans); color: #b5ad9d; letter-spacing: .02em;

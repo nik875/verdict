@@ -1179,7 +1179,9 @@ async function dealNext(first) {
   setWrap(c, 0, 6, 0, 0.985);
   await nextFrame();
   buzz(6);
+  const s = S;
   await animate(c, { ry: 0, wrap: [0, 0, 0, 1], ms: 680, ease: 'deal', lift: true });
+  if (S !== s) { c.slot.remove(); return; }   // the table was cleared meanwhile (the tutorial)
   c.side = 'front';
   setBack(c, 'right');
   c.busy = false; S.locked = false;
@@ -1203,6 +1205,7 @@ function stopTeach(c) {
   c.busy = false;
 }
 function advance() {
+  if (S.tutorial) return;   // a send that was mid-flight when the tutorial began
   S.active = null; S.wild = null;
   S.i++;
   if (S.i >= DECISIONS.length) return finish();
@@ -1718,6 +1721,11 @@ let tutoring = false;
 window.runTutorial = async function runTutorial() {
   if (tutoring) return;
   tutoring = true;
+  // whatever the open card had up (the chat, a draft, the mic) closes, and its card stops moving
+  closeAsk(); closeCompose(); closeMsg(false); endListen();
+  app.classList.remove('composing', 'landing');
+  undoEl.classList.remove('on');
+  if (S?.active) { S.active.teaching = false; S.active.anim?.stop(); }
   const seen = S ? S.seen : new Set();
   table.querySelectorAll('.slot:not(.deck-slot), .end').forEach(el => el.remove());
   deckSlot.innerHTML = '';
