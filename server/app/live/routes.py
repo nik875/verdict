@@ -31,9 +31,19 @@ from .slack_http import oauth_access
 STEPS = ('welcome', 'tutorial', 'install', 'notifications')
 STATE_TTL_S = 15 * 60
 REPEAT_WAIT_S = 30
-SLACK_USER_SCOPES = ['channels:history', 'groups:history', 'im:history', 'mpim:history',
-                     'channels:read', 'groups:read', 'im:read', 'mpim:read', 'users:read',
-                     'chat:write', 'channels:write', 'groups:write', 'im:write', 'mpim:write']
+SLACK_READ_SCOPES = ['channels:history', 'groups:history', 'im:history', 'mpim:history',
+                     'channels:read', 'groups:read', 'im:read', 'mpim:read', 'users:read']
+SLACK_USER_SCOPES = SLACK_READ_SCOPES + ['chat:write', 'channels:write', 'groups:write', 'im:write', 'mpim:write']
+# SLACK_SEND=bot: Chris's own token only reads; a Verdict bot posts replies in public channels (chat:write.public lets
+# it post without joining), and anything it can't reach (DMs, group DMs, private channels) he sends himself from Slack
+SLACK_BOT_SCOPES = ['chat:write', 'chat:write.public']
+
+
+def slack_scopes(send: str) -> dict:
+    """The OAuth scopes for a SLACK_SEND mode: {'user': [...], 'bot': [...]}."""
+    if send == 'bot':
+        return {'user': SLACK_READ_SCOPES, 'bot': SLACK_BOT_SCOPES}
+    return {'user': SLACK_USER_SCOPES, 'bot': []}
 
 
 class Step(BaseModel):
@@ -164,7 +174,9 @@ def install_live(api: FastAPI, get_app, app_for=None) -> None:
         cfg = a.config
         if not cfg.slack_ready:
             return back('Slack isn’t set up on this server yet')
-        q = {'client_id': cfg.slack_id, 'user_scope': ','.join(SLACK_USER_SCOPES),
+        scopes = slack_scopes(cfg.slack_send)
+        q = {'client_id': cfg.slack_id, 'user_scope': ','.join(scopes['user']),
+             **({'scope': ','.join(scopes['bot'])} if scopes['bot'] else {}),
              'redirect_uri': redirect_uri(request, 'slack'), 'state': new_state(request, 'slack')}
         have = {w['team_id'] for w in a.connections()['slack']['workspaces']}
         todo = [t for t in cfg.slack_teams if t not in have]
@@ -184,4 +196,7 @@ def install_live(api: FastAPI, get_app, app_for=None) -> None:
         user = r.get('authed_user') or {}
         if not r.get('ok') or not user.get('access_token'):
             return back(f"Slack: {r.get('error', 'no user token')}")
-        return back(connected=f"slack:{a.connect_slack(r['team']['id'], user['access_token'], user.get('id'))}")
+        bot = r.get('access_token') if r.get('token_type') == 'bot' else None
+        if a.config.slack_send == 'bot' and not bot:
+            return back('Slack: the Verdict bot wasn’t added. Try again.')
+        return back(connected=f"slack:{a.connect_slack(r['team']['id'], user['access_token'], user.get('id'), bot)}")

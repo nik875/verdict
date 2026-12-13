@@ -270,3 +270,18 @@ def test_tag_links_verdict_on_each_platform():
     assert email_html(t) == ('<div>Fine by me &lt;3<br>\n— Sent by <a href="https://verdict.kalidasu.com">Verdict</a>'
                              ' AI Assistant</div>')
     assert slack_text('untagged') == 'untagged'
+
+
+def test_bot_mode_hands_dm_replies_to_chris(sim):
+    """SLACK_SEND=bot: a reply in a DM can't come from the bot, so the decision hands it back with a link to the
+    conversation and nothing is posted."""
+    ch, c = _ask(sim)
+    sa = sim.engine.conn.slack[EQ]
+    sa.bot = object()   # any bot client: this send must never reach it
+    r = sim.actions.decide(c['id'], 'left')
+    (a,) = r['actions']
+    assert a['handoff'] == f'https://{sa.domain}.slack.com/archives/{ch}' and a['what'] == 'Yes, go ahead.'
+    sim.tick(10)
+    assert _posted(sim) == []
+    assert sim.db.one('SELECT status FROM outbox WHERE decision_id=?', (r['decision_id'],))['status'] == 'handoff'
+    assert sim.db.one('SELECT status FROM decisions WHERE id=?', (r['decision_id'],))['status'] == 'done'

@@ -18,6 +18,7 @@ class SlackAccount:
     def __init__(self, account: str, client):
         self.account = account
         self.client = client
+        self.bot = None   # SLACK_SEND=bot: the Verdict bot's client, which posts instead of Chris (handoff_url)
         a = client.call('auth.test')
         if not a.get('ok'):
             raise RuntimeError(f'slack auth.test failed for {account}: {a}')
@@ -67,6 +68,24 @@ class SlackAccount:
             r = self.client.call('conversations.info', channel=cid)
             self.channels[cid] = r['channel'] if r.get('ok') else {'id': cid, 'name': cid}
         return self.channels[cid]
+
+    def handoff_url(self, target: dict) -> str | None:
+        """With a bot (SLACK_SEND=bot): None if the bot can post this reply (a public channel, or a thread in one),
+        else the link that opens the conversation in Slack so Chris sends it himself (DMs, group DMs, private
+        channels: a bot can't post into those). Without a bot, None: everything is sent as Chris."""
+        if self.bot is None:
+            return None
+        ch = target.get('channel')
+        if ch:
+            c = self.channel(ch)
+            if not (ch.startswith('D') or c.get('is_im') or c.get('is_mpim') or c.get('is_private')):
+                return None
+            base = f'https://{self.domain}.slack.com/archives/{ch}'
+            t = target.get('thread_ts')
+            return f"{base}/p{t.replace('.', '')}?thread_ts={t}&cid={ch}" if t else base
+        if target.get('user'):
+            return f"slack://user?team={self.team_id}&id={target['user']}"
+        return f'slack://open?team={self.team_id}'
 
     def conv_id(self, channel: str) -> str:
         return f'slack:{self.team_id}:{channel}'

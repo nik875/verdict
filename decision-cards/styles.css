@@ -750,3 +750,19 @@ button { font: inherit; color: inherit; }
 .ask-mic.holding { transform: scale(.94); background: var(--ink); color: var(--ivory); box-shadow: none; }
 .ask-chat.typing .ask-mic { display: none; }
 .ask-chat:not(.typing) .compose-send { display: none; }
+
+/* ---------- Hand-off sheet: a reply Chris sends himself from Slack ---------- */
+.handoff { position: absolute; inset: 0; z-index: 60; display: flex; align-items: flex-end; justify-content: center;
+  background: rgba(0,0,0,.45); opacity: 0; transition: opacity .25s; }
+.handoff.on { opacity: 1; }
+.handoff-card { width: min(100%, 480px); margin: 0 10px calc(10px + env(safe-area-inset-bottom)); padding: 20px 18px 14px;
+  border-radius: 18px; background: #1c1e23; color: var(--ivory); transform: translateY(24px); transition: transform .3s var(--ease-back); }
+.handoff.on .handoff-card { transform: none; }
+.handoff-card h2 { margin: 0 0 4px; font-size: 18px; }
+.handoff-card p { margin: 0 0 14px; opacity: .7; font-size: 14px; }
+.handoff-row { padding: 12px 0; border-top: 1px solid rgba(251,247,238,.12); }
+.handoff-row q { display: block; margin: 4px 0 10px; font-size: 14.5px; quotes: none; white-space: pre-wrap; user-select: text; -webkit-user-select: text; }
+.handoff-go, .handoff-done { width: 100%; border: 0; border-radius: 12px; padding: 11px 14px; font-size: 15px; font-weight: 600; cursor: pointer; }
+.handoff-go { background: var(--ivory); color: var(--ink); }
+.handoff-go.done { background: rgba(251,247,238,.16); color: var(--ivory); }
+.handoff-done { margin-top: 6px; background: transparent; color: var(--ivory); }

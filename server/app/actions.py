@@ -130,6 +130,12 @@ class Actions:
             raise ActionError(422, {'unfilled': left})
         ctx = self._ctx(card)
         actions = [resolve(self.db, self.conn, ctx, {k: a[k] for k in ('verb', 'to', 'text')}) for a in actions]
+        for a in actions:   # SLACK_SEND=bot: what the bot can't post, Chris sends himself from Slack
+            t = a.get('target') or {}
+            sa = self.conn.slack.get(t.get('account')) if t.get('type') == 'slack' else None
+            url = sa and sa.handoff_url(t)
+            if url:
+                a['target'] = dict(t, handoff=url)
         blocked = [a for a in actions if a.get('blocked')]
         if blocked:
             raise ActionError(409, {'blocked': [a['blocked'] for a in blocked]})
@@ -167,7 +173,9 @@ class Actions:
             db.x("UPDATE cards SET state='decided', decided_by=?, closed_ts=?, updated_ts=? WHERE id=?",
                  (f'app:{did}', iso(now), iso(now), card_id))
         return {'decision_id': did, 'undo_until': iso(after), 'label': label,
-                'actions': [{'ch': a['verb'], 'who': a['who'], 'what': a['text'], **({'start': a['when']['start'],
+                'actions': [{'ch': a['verb'], 'who': a['who'], 'what': a['text'],
+                             **({'handoff': a['target']['handoff']} if a['target'].get('handoff') else {}),
+                             **({'start': a['when']['start'],
                              'end': a['when']['end']} if a.get('when') else {})} for a in actions]}
 
     @staticmethod
@@ -407,6 +415,17 @@ class Actions:
                     'reminders': {'useDefault': True}})
                 if 'error' in ev: err = ev['error'].get('message', 'calendar error')
                 else: pid = f"gcal:{ev['id']}"
+            elif t.get('handoff'):   # Chris sends this one himself from Slack: nothing to do here
+                status = 'handoff'
+            elif t['type'] == 'slack' and self.conn.slack[t['account']].bot is not None:
+                sa = self.conn.slack[t['account']]
+                if not t.get('channel'):
+                    raise RuntimeError('the Verdict bot can only post in public channels')
+                p = {'channel': t['channel'], 'text': f"*{sa.users.get(sa.chris, 'Chris')}:* {slack_text(r['text'])}"}
+                if t.get('thread_ts'): p['thread_ts'] = t['thread_ts']
+                res = sa.bot.call('chat.postMessage', **p)
+                if not res.get('ok'): err = res.get('error', 'slack error')
+                else: pid = f"slack:{sa.team_id}:{t['channel']}:{res['ts']}"
             elif t['type'] == 'slack':
                 sa = self.conn.slack[t['account']]
                 channel = t.get('channel')

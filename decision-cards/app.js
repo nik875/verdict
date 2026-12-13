@@ -24,9 +24,12 @@ let NOW = { day: '', m: 0 };
 let PROCESSED = null; // messages the app has read since install, for the end screen   // the server's clock (simulated in the demo), Central
 
 async function api(path, body) {
-  const r = await fetch(path, body === undefined ? {} : {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  const r = await fetch(path, body === undefined ? { redirect: 'manual' } : {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), redirect: 'manual',
   });
+  // the API never redirects; a redirect is a gate in front of the server (Cloudflare Access on a self-hosted Mac)
+  // whose session ran out: reload, so the page goes through its sign-in
+  if (r.type === 'opaqueredirect') { location.reload(); throw new Error('Signed out'); }
   if (r.status === 401) {   // signed out (or the account was removed): back to the sign-in page
     location.href = '/login?next=' + encodeURIComponent(location.pathname + location.search);
     throw new Error('Signed out');
@@ -578,6 +581,8 @@ async function play(c, dir, dx = 0, dy = 0, vx = 0) {
   record('played', chosen);
   showUndo(res.decision_id, S.i);
   await recap(chosen);
+  const mine = res.actions.filter(a => a.handoff);
+  if (mine.length) await handoff(mine);
   advance();
 }
 
@@ -1645,7 +1650,7 @@ const CHECK_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" c
 function recapRow(a, i) {
   const isYou = a.who === 'You';
   const who = isYou ? 'Your calendar' : a.who;
-  const via = a.ch === 'calendar' ? 'updated' : `${CH[a.ch].label}${a.count ? ` · ${a.count} messages` : ''}`;
+  const via = a.ch === 'calendar' ? 'updated' : `${CH[a.ch].label}${a.count ? ` · ${a.count} messages` : ''}${a.handoff ? ' · you send it' : ''}`;
   return `<li style="--i:${i}">
       <span class="rc-check">${CHECK_SVG}</span>
       <span class="rc-text"><b>${esc(who)}</b> <span class="rc-via">${badge(a.ch)}${via}</span><span class="rc-what">${esc(a.msg != null ? a.msg.replace(/\s+/g, ' ') : a.what)}</span></span>
@@ -1666,6 +1671,33 @@ async function recap(chosen, note = '') {
   recapEl.classList.add('out');
   await wait(180);
   recapEl.classList.remove('on', 'out');
+}
+
+/* ---------- Hand-off (SLACK_SEND=bot): a reply the Verdict bot can't post (a DM, a private channel). Chris copies it
+   and opens the conversation in Slack from one tap; the copy has to happen in that tap, as iOS requires. ---------- */
+function handoff(acts) {
+  return new Promise(done => {
+    const el = document.createElement('div');
+    el.className = 'handoff'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'Send it in Slack');
+    el.innerHTML = `<div class="handoff-card"><h2>Send ${acts.length > 1 ? 'these' : 'this'} in Slack</h2>
+      <p>Verdict can’t post here for you. Copy it, then paste it in Slack.</p>
+      ${acts.map((a, i) => `<div class="handoff-row"><b>${esc(a.who)}</b><q>${esc(a.what)}</q>
+        <button type="button" class="handoff-go" data-i="${i}">Copy and open Slack</button></div>`).join('')}
+      <button type="button" class="handoff-done">Done</button></div>`;
+    app.appendChild(el);
+    requestAnimationFrame(() => el.classList.add('on'));
+    el.addEventListener('click', async e => {
+      const go = e.target.closest('.handoff-go');
+      if (go) {
+        const a = acts[+go.dataset.i];
+        try { await navigator.clipboard.writeText(a.what); toast('Copied'); } catch (_) { toast('Couldn’t copy: select the text instead'); }
+        go.textContent = 'Opened in Slack'; go.classList.add('done');
+        window.open(a.handoff, '_blank');
+        return;
+      }
+      if (e.target.closest('.handoff-done')) { el.classList.remove('on'); setTimeout(() => el.remove(), 250); done(); }
+    });
+  });
 }
 
 let toastT = null;

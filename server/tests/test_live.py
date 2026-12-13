@@ -93,7 +93,7 @@ def test_setup_steps_are_saved_per_account(live):
     a, c = live
     st = c.get('/api/setup').json()
     assert st['steps'] == {'welcome': False, 'tutorial': False, 'install': False, 'notifications': False}
-    assert st['google'] == {'configured': True, 'connected': False, 'email': None, 'error': None, 'backfill': None}
+    assert st['google'] == {'configured': True, 'offered': True, 'connected': False, 'email': None, 'error': None, 'backfill': None}
     assert c.post('/api/setup', json={'step': 'welcome'}).json()['steps']['welcome'] is True
     assert c.post('/api/setup', json={'step': 'bogus'}).status_code == 400
     assert c.get('/api/setup').json()['steps'] == {'welcome': True, 'tutorial': False, 'install': False, 'notifications': False}
@@ -390,7 +390,7 @@ def test_disconnect_forgets_the_account_and_revokes(live, tmp_path, monkeypatch)
     assert c.post('/api/account/disconnect', json={'key': 'slack:T1'}).status_code == 404
 
     g = c.post('/api/account/disconnect', json={'key': 'google'}).json()['google']
-    assert g == {'configured': True, 'connected': False, 'email': None, 'error': None, 'backfill': None}
+    assert g == {'configured': True, 'offered': True, 'connected': False, 'email': None, 'error': None, 'backfill': None}
     assert a.conn.google is None and a.conn.email_account is None
     assert revoked == [('xoxp-1', 'slack'), ('r1', 'google')]
 

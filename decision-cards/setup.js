@@ -97,7 +97,7 @@
           <div class="acct-who"><span class="avatar big" aria-hidden="true">${esc(btn.textContent)}</span><span><small>Signed in as</small><b>${esc(st.user)}</b></span></div>
           <h2>Connections</h2>
           <div class="conns">
-            ${g.email ? row('google', ICON.google, 'Google', g.email, g.error) : add('/auth/google/start', ICON.google, 'Connect Google', g.configured)}
+            ${g.email ? row('google', ICON.google, 'Google', g.email, g.error) : g.offered === false ? '' : add('/auth/google/start', ICON.google, 'Connect Google', g.configured)}
             ${ws.map(w => row('slack:' + w.team_id, ICON.slack, w.name, 'Slack', w.error)).join('')}
             ${add(ws.length ? '/auth/slack/start?another=1' : '/auth/slack/start', ICON.slack, ws.length ? 'Connect another workspace' : 'Connect Slack', sl.configured)}
           </div>
@@ -230,9 +230,9 @@
         el.innerHTML = `
           <div class="setup-body">
             <h1>Welcome to Verdict</h1>
-            <p class="setup-lede">Connect your Equistamp, MAIP, and Gmail workspaces</p>
+            <p class="setup-lede">${g.offered === false ? 'Connect your Slack workspaces' : 'Connect your Equistamp, MAIP, and Gmail workspaces'}</p>
             <div class="conns">
-              ${g.connected ? row(ICON.google, 'Google', g.email) : btn('/auth/google/start', ICON.google, 'Connect Google', g.configured)}
+              ${g.connected ? row(ICON.google, 'Google', g.email) : g.offered === false ? '' : btn('/auth/google/start', ICON.google, 'Connect Google', g.configured)}
               ${ws.map(w => row(ICON.slack, w.name, 'Slack')).join('')}
               ${btn(ws.length ? '/auth/slack/start?another=1' : '/auth/slack/start', ICON.slack, ws.length ? 'Connect another workspace' : 'Connect Slack', sl.configured)}
             </div>

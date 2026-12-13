@@ -4,8 +4,10 @@ each answers "bad code/token" for a valid client and "bad client" otherwise, so 
 signing in.
 
     python -m app.live.check                       check the environment; exit 1 if anything required is missing
-    python -m app.live.check slack-manifest URL    the Slack app manifest for the site at URL (paste it into
-                                                   api.slack.com/apps -> Create New App -> From a manifest)
+    python -m app.live.check slack-manifest URL [user|bot]
+                                                   the Slack app manifest for the site at URL (paste it into
+                                                   api.slack.com/apps -> Create New App -> From a manifest); bot is
+                                                   for SLACK_SEND=bot (default: $SLACK_SEND, else user)
 """
 from __future__ import annotations
 
@@ -18,23 +20,28 @@ import sys
 import httpx
 
 from . import google_http
-from .routes import SLACK_USER_SCOPES
+from .routes import slack_scopes
 from .slack_http import API as SLACK_API
 
 SLACK_USER_EVENTS = ['message.channels', 'message.groups', 'message.im', 'message.mpim']
 
 
-def slack_manifest(public_url: str) -> dict:
-    """One app, user scopes only (it reads and sends as Chris), events on his behalf, no token rotation."""
+def slack_manifest(public_url: str, send: str = 'user') -> dict:
+    """One app, events on Chris's behalf, no token rotation. SLACK_SEND=user: user scopes only (it reads and sends as
+    Chris). SLACK_SEND=bot: it reads as Chris (read scopes only) and a Verdict bot user posts."""
     url = public_url.rstrip('/')
-    return {
+    scopes = slack_scopes(send)
+    m = {
         '_metadata': {'major_version': 1, 'minor_version': 1},
         'display_information': {'name': 'Verdict', 'description': 'Turns the messages waiting on you into decisions.',
                                 'background_color': '#0d0f13'},
-        'oauth_config': {'redirect_urls': [f'{url}/auth/slack/callback'], 'scopes': {'user': SLACK_USER_SCOPES}},
+        'oauth_config': {'redirect_urls': [f'{url}/auth/slack/callback'], 'scopes': {k: v for k, v in scopes.items() if v}},
         'settings': {'event_subscriptions': {'request_url': f'{url}/slack/events', 'user_events': SLACK_USER_EVENTS},
                      'org_deploy_enabled': False, 'socket_mode_enabled': False, 'token_rotation_enabled': False},
     }
+    if scopes['bot']:
+        m['features'] = {'bot_user': {'display_name': 'Verdict', 'always_online': False}}
+    return m
 
 
 def check_google(cid: str, secret: str, redirect: str, http: httpx.Client) -> tuple[bool, str]:
@@ -102,12 +109,21 @@ def run(env=os.environ, http: httpx.Client | None = None, out=print) -> bool:
             good, why = False, f'could not reach {name}: {e}'
         line('ok' if good else 'FAIL', name, why)
 
-    oauth('Google', 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', check_google, 'google')
-    if not env.get('GOOGLE_LOGIN_HINT'):
-        line('warn', 'GOOGLE_LOGIN_HINT', "not set: Google's screen won't preselect Chris's address")
+    if env.get('GOOGLE') == 'off':
+        line('ok', 'Google', 'off (GOOGLE=off): Slack only')
+    else:
+        oauth('Google', 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', check_google, 'google')
+        if not env.get('GOOGLE_LOGIN_HINT'):
+            line('warn', 'GOOGLE_LOGIN_HINT', "not set: Google's screen won't preselect Chris's address")
     oauth('Slack', 'SLACK_CLIENT_ID', 'SLACK_CLIENT_SECRET', check_slack, 'slack')
     line('ok' if env.get('SLACK_SIGNING_SECRET') else 'FAIL', 'SLACK_SIGNING_SECRET',
          'set' if env.get('SLACK_SIGNING_SECRET') else 'not set: /slack/events refuses every event (no live Slack)')
+    send = env.get('SLACK_SEND') or 'user'
+    if send not in ('user', 'bot'):
+        line('FAIL', 'SLACK_SEND', f'{send!r}: must be user or bot')
+    else:
+        line('ok', 'SLACK_SEND', 'bot: reads as Chris, a Verdict bot posts in public channels, he sends the rest himself'
+             if send == 'bot' else 'user: reads and sends as Chris')
     teams = [t for t in (env.get('SLACK_TEAMS') or '').split(',') if t.strip()]
     if len(teams) < 2:
         line('warn', 'SLACK_TEAMS', '"Connect another workspace" won\'t preselect MAIP (set <EquiStamp id>,<MAIP id>)')
@@ -138,9 +154,10 @@ def run(env=os.environ, http: httpx.Client | None = None, out=print) -> bool:
 
 def main(argv: list[str]) -> int:
     if argv[:1] == ['slack-manifest']:
-        if len(argv) != 2:
-            sys.exit('usage: python -m app.live.check slack-manifest https://your.site')
-        print(json.dumps(slack_manifest(argv[1]), indent=2))
+        if len(argv) not in (2, 3) or argv[2:] not in ([], ['user'], ['bot']):
+            sys.exit('usage: python -m app.live.check slack-manifest https://your.site [user|bot]')
+        send = argv[2] if len(argv) == 3 else (os.environ.get('SLACK_SEND') or 'user')
+        print(json.dumps(slack_manifest(argv[1], send), indent=2))
         return 0
     if argv:
         sys.exit(__doc__)

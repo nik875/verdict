@@ -81,7 +81,7 @@ CREATE TABLE IF NOT EXISTS outbox (
   target TEXT NOT NULL,           -- JSON: resolved destination
   text TEXT,                      -- final text, tag included
   execute_after TEXT NOT NULL,
-  status TEXT NOT NULL DEFAULT 'pending',  -- pending | sent | failed | cancelled | withheld (SELF_ONLY)
+  status TEXT NOT NULL DEFAULT 'pending',  -- pending | sent | failed | cancelled | withheld (SELF_ONLY) | handoff (Chris sends it himself, SLACK_SEND=bot)
   platform_id TEXT, attempts INTEGER NOT NULL DEFAULT 0, error TEXT, done_ts TEXT
 );
 

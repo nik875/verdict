@@ -35,6 +35,10 @@ class Config:
         # the workspaces Chris should connect, in order (EquiStamp, MAIP); preselected on "Connect another workspace"
         self.slack_teams = [t.strip() for t in (env.get('SLACK_TEAMS') or '').split(',') if t.strip()]
         self.google_login_hint = env.get('GOOGLE_LOGIN_HINT') or None
+        # GOOGLE=off: a Slack-only deployment; setup doesn't offer Google at all
+        self.google_off = (env.get('GOOGLE') or '').lower() == 'off'
+        # SLACK_SEND=bot: Chris's token only reads, a Verdict bot posts (routes.slack_scopes); default user
+        self.slack_send = 'bot' if (env.get('SLACK_SEND') or '').lower() == 'bot' else 'user'
         # hidden safety switch: nothing is sent to anyone but the connected accounts' owner (live/guard.py).
         # 1/true/yes/on: every sign-in account; otherwise a comma-separated list of the accounts it applies to.
         v = (env.get('SELF_ONLY') or '').strip()
@@ -47,7 +51,7 @@ class Config:
 
     @property
     def google_ready(self) -> bool:
-        return bool(self.google_id and self.google_secret)
+        return bool(self.google_id and self.google_secret) and not self.google_off
 
     @property
     def slack_ready(self) -> bool:
@@ -109,10 +113,13 @@ class LiveApp:
                 self.conn.set_google(g, prof['emailAddress'])
             return 'email:' + prof['emailAddress'], prof['emailAddress']
         client = self.slack_factory(secret['token'])
+        bot = self.slack_factory(secret['bot_token']) if secret.get('bot_token') else None
         if self.self_only:
             client = SelfOnlySlack(client)
+            bot = SelfOnlySlack(bot) if bot else None
         with self.engine.lock:
             sa = self.conn.add_slack(key, client)
+            sa.bot = bot
         return key, sa.team
 
     def connect_google(self, refresh_token: str) -> str:
@@ -122,10 +129,11 @@ class LiveApp:
         self.start_backfill('google', account)
         return email
 
-    def connect_slack(self, team_id: str, token: str, user_id: str | None = None) -> str:
+    def connect_slack(self, team_id: str, token: str, user_id: str | None = None, bot_token: str | None = None) -> str:
         key = f'slack:{team_id}'
-        _, team = self._attach(key, {'token': token})
-        self.vault.put(key, 'slack', team, {'token': token, 'user_id': user_id}, iso(self.clock.now()))
+        secret = {'token': token, 'user_id': user_id, **({'bot_token': bot_token} if bot_token else {})}
+        _, team = self._attach(key, secret)
+        self.vault.put(key, 'slack', team, secret, iso(self.clock.now()))
         self.start_backfill(key, key)
         return team
 
@@ -149,6 +157,8 @@ class LiveApp:
                 self.revoke_google(secret['refresh_token'])
             elif secret:
                 self.slack_factory(secret['token']).call('auth.revoke')
+                if secret.get('bot_token'):
+                    self.slack_factory(secret['bot_token']).call('auth.revoke')
         except Exception as e:  # noqa: BLE001 - the token is gone from here either way
             print(f'revoking {key} failed: {e!r}', file=sys.stderr, flush=True)
         return True
@@ -178,7 +188,7 @@ class LiveApp:
         rows = {a['key']: a for a in self.vault.list()}
         g = rows.get('google')
         return {
-            'google': {'configured': self.config.google_ready, 'connected': bool(g and not g['error']),
+            'google': {'configured': self.config.google_ready, 'offered': not self.config.google_off, 'connected': bool(g and not g['error']),
                        'email': g['label'] if g else None, 'error': g['error'] if g else None,
                        'backfill': self.db.get('backfill:google')},
             'slack': {'configured': self.config.slack_ready,
