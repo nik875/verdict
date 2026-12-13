@@ -98,9 +98,13 @@ In every other case, `resolution` is null.
 - `asker`: the name of the person asking.
 - `deadline`: an ISO date or datetime if the messages state or clearly imply one, else null. `deadline_quote` holds the
   words it comes from.
-- `options`: EXACTLY two. They must be **fully different** courses of action, and **each a plausible right choice** for a
-  CEO in Chris's position. Neither may be a strawman. Don't offer "do nothing" or "decide later": the app has a separate
-  Later button.
+- `options`: EXACTLY two, or none. Two must be **fully different** courses of action, and **each a plausible right
+  choice** for a CEO in Chris's position. Neither may be a strawman. Don't offer "do nothing" or "decide later": the app
+  has a separate Later button.
+  - **Give no options (`[]`)** when the answer is substance only Chris has, so any reply you drafted would be invented:
+    a question about his reasoning, opinion or plans ("what made you say that?"), a request for his ideas or a
+    write-up, or a personal conversation. Also when no two distinct, sensible courses of action exist. The card then
+    shows the summary and lets him say or type his own answer. Don't force two options to fill the slots.
   - **Order:** option 1 is shown on the left and option 2 on the right. Option 1 is always the more passive one
     (decline, say no, not now, hand it off without committing). Option 2 is always the more proactive one (say yes,
     schedule, act, commit). Shape both from how he handles similar things in the context, and from his habits: he

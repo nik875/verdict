@@ -593,3 +593,12 @@ button { font: inherit; color: inherit; }
 .opt-left .label, .opt-right .label { color: var(--opt-text); }
 .opt-left .label::after, .opt-right .label::after { background: var(--opt-line); }
 .opt-left .act, .opt-right .act { background: rgba(255,255,255,.6); box-shadow: inset 0 0 0 1px var(--opt-line); }
+
+/* ---------- No suggestion: the turned card offers only the mic and the keyboard ---------- */
+.open-face .body { justify-content: center; text-align: center; align-items: center; }
+.open-face .tag { margin: 0 auto; align-self: center; }
+.open-face .title { margin-top: max(10px, 3cqw); }
+.open-face .summary { max-width: 26ch; color: var(--ink-2); }
+.open-face .mic-zone { margin-top: max(28px, 9cqw); flex-direction: row-reverse; gap: max(18px, 6cqw); }
+.open-face .mic { transform: scale(1.35); }
+.open-face .kbd { height: max(44px, 13cqw); width: max(44px, 13cqw); border-radius: 50%; box-shadow: inset 0 0 0 1px var(--rule); }

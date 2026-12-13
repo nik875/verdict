@@ -69,11 +69,13 @@ class StubLLM:
 
     def call(self, system: str, user: str, schema: dict, model: str = 'sonnet') -> dict:
         props = schema.get('properties', {})
-        kind = 'route' if 'match' in props else 'frame' if 'is_ask' in props else 'voice' if 'clarify' in props else '?'
+        kind = ('route' if 'match' in props else 'frame' if 'is_ask' in props else 'voice' if 'clarify' in props
+                else 'review' if 'problems' in props else '?')
         self.calls.append({'kind': kind, 'model': model, 'user': user})
         if kind == 'route': return self._route(user)
         if kind == 'frame': return self._frame(user)
         if kind == 'voice': return self._voice(user)
+        if kind == 'review': return {'problems': []}   # the stub's cards pass the second reader
         raise ValueError('StubLLM: unknown schema')
 
     # ---- route ------------------------------------------------------------------------------------------------------

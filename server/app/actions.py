@@ -74,6 +74,8 @@ class Actions:
     # ---- decide ------------------------------------------------------------------------------------------------------
     def chosen(self, card: dict, choice: str, proposal_id: str | None = None) -> tuple[str, list[dict]]:
         if choice in ('left', 'right'):
+            if len(card['content'].get('options') or []) != 2:
+                raise ActionError(400, 'this card has no suggested options: say or type what you want')
             o = card['content']['options'][0 if choice == 'left' else 1]
             return o['label'], o['actions']
         if choice == 'proposal':
@@ -210,7 +212,7 @@ class Actions:
         lines = ['CARD:', f"Title: {c['title']}", f"Asker: {c.get('asker')}",
                  f"Conversation: {src['chat']} ({src['platform'].lower()} {src.get('conv_type')})", f'Verb: {verb}',
                  f'Reply in: {reply_in}', f"Summary: {c['summary']}"]
-        if base in ('left', 'right'):
+        if base in ('left', 'right') and len(c.get('options') or []) == 2:
             o = c['options'][0 if base == 'left' else 1]
             lines.append(f"Chris is changing this option: {o['label']}")
             lines += [f"  - {a['verb']} {a['to']}: \"{a['text']}\"" for a in o['actions']]
@@ -241,7 +243,7 @@ class Actions:
     # ---- later -------------------------------------------------------------------------------------------------------
     def _block_description(self, card: dict) -> str:
         c = card['content']
-        opts = '\n'.join(f"• {o['label']}" for o in c['options'])
+        opts = '\n'.join(f"• {o['label']}" for o in c.get('options') or []) or '• (no suggested reply)'
         link = c['source'].get('open_url') or ''
         return f"{c['summary']}\n\nOptions:\n{opts}\n\n{link}\n\nAdded by decision app · card {card['id']}"
 

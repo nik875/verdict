@@ -58,14 +58,14 @@ def ui_card(card: dict) -> dict:
     ch = 'email' if src['platform'] == 'Email' else 'slack'
     label = 'Email' if ch == 'email' else ('Slack DM' if src.get('conv_type') == 'dm' else f"Slack · {src['chat']}")
     ask = parse(c.get('ask_ts') or card['opened_ts'])
-    left, right = c['options'][0], c['options'][1]
+    opts = c['options'] if len(c.get('options') or []) == 2 else None   # none: Chris says or types his own answer
     reply_to = c.get('asker') if src.get('conv_type') in ('dm', 'email') else src['chat']
     return {
         'id': card['id'], 'state': card['state'], 'version': card['versions'],
         'source': {'ch': ch, 'label': label, 'from': c.get('asker') or src['chat'], 'time': _clock(ask),
                    'open_url': src.get('open_url')},
         'title': c['title'], 'summary': c['summary'], 'deadline_quote': c.get('deadline_quote'),
-        'options': {'left': ui_option(left), 'right': ui_option(right)},
+        'options': opts and {'left': ui_option(opts[0]), 'right': ui_option(opts[1])},
         'later': {'arrived': _daym(ask), 'kind': LATER_KIND.get(c.get('type'), 'decision'),
                   'deadline': _deadline(c.get('deadline')), 'ack': {'ch': ch, 'who': reply_to or 'them'}},
         'error': c.get('error'), 'failed_decision': c.get('failed_decision'),

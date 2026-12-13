@@ -116,6 +116,19 @@ function optionHTML(d, side) {
       </div>
     </div>`;
 }
+// a card with no suggested options turns to this face: say or type what you want
+function openHTML(d) {
+  return `${corners(d)}
+    <div class="body">
+      <div class="tag">Your call</div>
+      <h2 class="title">No suggested reply.</h2>
+      <p class="summary">Hold the mic and say what you want to happen, or tap the keyboard to type it.</p>
+      <div class="mic-zone">
+        <button class="kbd" type="button" aria-label="Type what you want">${KBD_SVG}</button>
+        <button class="mic" type="button" aria-label="Hold to say what you want">${MIC_SVG}</button>
+      </div>
+    </div>`;
+}
 function wildHTML(d, v, label, chain) {
   const quotes = (chain && chain.length ? chain : [v.transcript]).map(q => `<p>“${esc(q)}”</p>`).join('');
   return `${corners(d)}
@@ -229,13 +242,15 @@ function animate(c, { ry, wrap = [0, 0, 0, 1], ms = 560, ease = 'out', lift = fa
   });
 }
 function setBack(c, side) {
+  if ((side === 'left' || side === 'right') && !c.d.options) side = 'open';   // nothing suggested: the open face
   if (c.backSide === side) return;
   c.backSide = side;
   c.back.classList.remove('pattern', 'wild');
   c.back.classList.toggle('remind-face', side === 'remind');
   c.back.classList.toggle('opt-left', side === 'left');
   c.back.classList.toggle('opt-right', side === 'right');
-  c.back.innerHTML = side === 'remind' ? remindHTML(c) : optionHTML(c.d, side);
+  c.back.classList.toggle('open-face', side === 'open');
+  c.back.innerHTML = side === 'remind' ? remindHTML(c) : side === 'open' ? openHTML(c.d) : optionHTML(c.d, side);
   fitFace(c.back);
   c.frontUp = undefined; setCard(c, c.ry);
 }
@@ -316,12 +331,12 @@ function attachDrag(c) {
   c.wrap.addEventListener('pointercancel', end);
 }
 
-const sideRy = (side, c) => (side === 'left' || (side === 'remind' && c && isSched(c) && c.later.forSide === 'left') ? -180
+const sideRy = (side, c) => side === 'open' ? (c && c.openRy) || 180 : (side === 'left' || (side === 'remind' && c && isSched(c) && c.later.forSide === 'left') ? -180
   : side === 'front' ? 0 : 180);
 const isSched = c => !!(c.later && c.later.mode === 'schedule');
 const backTo = c => (c.side === 'remind' && isSched(c) ? c.later.forSide : 'front');
 function intent(c, dir) {
-  if (c.side === 'remind') return 'back';           // any swipe on the reminder screen turns it back
+  if (c.side === 'remind' || c.side === 'open') return 'back';   // nothing to send from these: any swipe turns back
   // an edited option keeps that option's direction: same way sends, the other way goes back
   if (c.kind === 'wild') return !c.src.dir || c.src.dir === dir ? 'throw' : 'back';
   if (c.side === 'front') return 'flip';
@@ -380,9 +395,10 @@ async function release(c, dx, dy, vx, cancelled) {
 
 async function flip(c, to) {
   if (c.side === 'remind' && isSched(c) && to === c.later.forSide) return turnInPlace(c, to);
+  if ((to === 'left' || to === 'right') && !c.d.options) { c.openRy = to === 'left' ? -180 : 180; to = 'open'; }
   c.busy = true;
   if (to !== 'front') setBack(c, to);
-  const ry = sideRy(to);
+  const ry = sideRy(to, c);
   buzz(8);
   // a turn travels the way it was swiped (dragged, it carries on from where the finger left it), then settles
   const from = sideRy(c.side, c), dir = to === 'remind' || c.side === 'remind' ? 0 : Math.sign(ry - from);
@@ -397,7 +413,8 @@ async function flip(c, to) {
   }
   c.side = to;
   c.busy = false;
-  announce(to === 'front' ? c.d.title : to === 'remind' ? 'Remind me: ' + remindWhen(c.later) : `Option: ${c.d.options[to].title}. Swipe ${to} again to send.`);
+  announce(to === 'front' ? c.d.title : to === 'remind' ? 'Remind me: ' + remindWhen(c.later)
+    : to === 'open' ? 'No suggested reply. Hold the mic or type what you want.' : `Option: ${c.d.options[to].title}. Swipe ${to} again to send.`);
 }
 
 const BLANK = /\[[^\[\]\n]{1,60}\]/g;   // same rule as the server's PLACEHOLDER
@@ -519,7 +536,7 @@ const upFace = c => (c.side === 'front' ? c.front : c.back);
 // what the voice note changes: the decision itself, the option on screen, or the proposal (by id)
 function voiceSource(c) {
   if (c.kind === 'wild') return { ...c.src, base: c.src.v.id, revise: true };
-  if (c.side === 'front') return { label: 'Your version', base: null, v: { transcript: '' } };
+  if (c.side === 'front' || c.side === 'open') return { label: 'Your version', base: null, v: { transcript: '' } };
   const o = c.d.options[c.side];
   return { label: `Edited · ${o.short}`, dir: c.side, base: c.side, v: { transcript: '' } };
 }
@@ -720,12 +737,12 @@ function openCompose(c) {
   C = { c, src };
   const what = c.kind === 'wild'
     ? { tag: `Editing · ${c.src.label.replace(/^Edited · /, '')}`, title: c.src.v.title, sub: c.src.v.summary }
-    : c.side === 'front'
+    : c.side === 'front' || c.side === 'open'
     ? { tag: `${c.d.source.label} · ${c.d.source.from}`, title: c.d.title, sub: c.d.summary }
     : { tag: `Editing · ${c.d.options[c.side].short}`, title: c.d.options[c.side].title, sub: c.d.options[c.side].summary };
   composeCtx.innerHTML = `<div class="tag">${esc(what.tag)}</div><h2 class="title">${esc(what.title)}</h2><p class="summary">${esc(what.sub)}</p>`;
   composeInput.value = '';
-  composeInput.placeholder = c.side === 'front' && c.kind !== 'wild' ? 'What do you want to happen?' : 'What should change?';
+  composeInput.placeholder = (c.side === 'front' || c.side === 'open') && c.kind !== 'wild' ? 'What do you want to happen?' : 'What should change?';
   placeCompose(c);
 }
 // the draft has a blank only Chris can fill ("[your time]"): ask for it, then send
@@ -842,7 +859,7 @@ async function dismissWild(dir, dy = 0) {
   }
   w.slot.remove();
   S.wild = null; S.locked = false;
-  announce(c.side === 'front' ? c.d.title : `Option: ${c.d.options[c.side].title}`);
+  announce(c.side === 'front' ? c.d.title : c.side === 'open' ? 'No suggested reply.' : `Option: ${c.d.options[c.side].title}`);
 }
 // card ✕: he'll handle it himself. Nothing is sent and the messages stay unread.
 // Open thread: hand off to the platform's own app. Read-only: nothing is marked read and the card stays put.
@@ -927,7 +944,8 @@ async function dealNext(first) {
   c.side = 'front';
   setBack(c, 'right');
   c.busy = false; S.locked = false;
-  announce(`${d.title}. Swipe left for ${d.options.left.short}, right for ${d.options.right.short}.`);
+  announce(d.options ? `${d.title}. Swipe left for ${d.options.left.short}, right for ${d.options.right.short}.`
+    : `${d.title}. No suggested reply: hold the mic or type what you want.`);
   if (first && !REDUCED) teach(c);
 }
 async function teach(c) {

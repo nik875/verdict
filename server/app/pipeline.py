@@ -25,6 +25,7 @@ from __future__ import annotations
 import datetime as D
 import hashlib
 import json
+import os
 from concurrent.futures import ThreadPoolExecutor
 
 from . import contract as C
@@ -66,6 +67,20 @@ def frame_input(db, msgs: list[dict], existing: dict | None = None) -> str:
     if existing:
         s += f"\n\nEXISTING CARD (already shown to Chris): {existing['title']} — {existing['summary']}"
     return s
+
+
+def card_text(card: dict, known: list[str] = ()) -> str:
+    """The card as Chris reads it, for the second reader: summary and options, never the messages. `known`: the
+    senders Chris corresponds with regularly, whom the card names without an introduction."""
+    lines = [f"SUMMARY: {card['summary']}"]
+    if not card.get('options'):
+        lines.append('OPTIONS: none (Chris says or types his own answer)')
+    for i, o in enumerate(card.get('options') or [], 1):
+        lines.append(f"OPTION {i} ({'left' if i == 1 else 'right'}): [{o['short']}] {o['label']}")
+        lines += [f"  sends by {a['verb']} to {a['to']}: \"{a['text']}\"" for a in o['actions']]
+    if known:
+        lines.append(f"PEOPLE CHRIS KNOWS WELL (no introduction needed): {', '.join(known)}")
+    return '\n'.join(lines)
 
 
 def first_name(name: str) -> str:
@@ -152,16 +167,44 @@ def eligible(db, batch: list[dict], cands: list[dict]) -> bool:
 
 
 class Pipeline:
-    def __init__(self, db, conn, llm, push, frame_model: str = 'sonnet', route_model: str = 'haiku',
-                 jit: int | None = None):
+    def __init__(self, db, conn, llm, push, frame_model: str | None = None, route_model: str = 'haiku',
+                 jit: int | None = None, review_model: str | None = None):
         self.db, self.conn, self.llm, self.push = db, conn, llm, push
-        self.frame_model, self.route_model = frame_model, route_model
+        # the card text is the product: the strongest model writes it, a second one reads it back cold
+        self.frame_model = frame_model or os.environ.get('FRAME_MODEL', 'opus')
+        self.review_model = review_model or os.environ.get('REVIEW_MODEL', 'sonnet')
+        self.route_model = route_model
         self.jit = jit
 
     # ---- framing -----------------------------------------------------------------------------------------------------
     def _frame(self, msgs, existing=None) -> dict:
-        return self.llm.call(C.FRAME_SYSTEM, frame_input(self.db, msgs[-FRAME_MAX:], existing), C.FRAME_SCHEMA,
-                             model=self.frame_model)
+        """Write the card, have a second model read it without the messages, and revise once on what it couldn't follow."""
+        user = frame_input(self.db, msgs[-FRAME_MAX:], existing)
+        out = self.llm.call(C.FRAME_SYSTEM, user, C.FRAME_SCHEMA, model=self.frame_model)
+        card = out.get('card') if out.get('is_ask') else None
+        if not card or self.review_model == 'off':
+            return out
+        try:
+            known = [n for n in dict.fromkeys(m['sender'] for m in msgs[-FRAME_MAX:] if not m['is_chris'])
+                     if ': regular.' in people_line(self.db, n, msgs[0]['ts'])]
+            problems = self.llm.call(C.REVIEW_SYSTEM, card_text(card, known), C.REVIEW_SCHEMA,
+                                     model=self.review_model).get('problems') or []
+        except Exception as e:  # noqa: BLE001 - a failed review never holds a card back
+            print(f'review failed: {e!r}', flush=True)
+            return out
+        if not problems:
+            return out
+        note = C.REVISE_NOTE.format(draft=json.dumps(card, indent=1, ensure_ascii=False), problems='\n'.join(
+            f"- {p['where']}: {p['issue']} ({p['ask']})" for p in problems))
+        try:
+            again = self.llm.call(C.FRAME_SYSTEM, user + note, C.FRAME_SCHEMA, model=self.frame_model)
+        except Exception as e:  # noqa: BLE001 - keep the draft
+            print(f'revision failed: {e!r}', flush=True)
+            return out
+        if not (again.get('is_ask') and again.get('card')):   # the review is about wording, not whether to ask
+            return out
+        again['card']['review'] = problems
+        return again
 
     def build_content(self, card_id: str, conv_id: str, framed: dict, msgs: list[dict], prev: dict | None = None):
         ctx = card_context(self.db, conv_id)

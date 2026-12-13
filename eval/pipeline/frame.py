@@ -8,7 +8,7 @@ import corpus as K
 import llm
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-PROMPT_VERSION = 'frame-v4'
+PROMPT_VERSION = 'frame-v5'
 SYSTEM = open(os.path.join(HERE, 'frame.md')).read().replace('{ROSTER}', K.ROSTER)
 
 VERBS = ['slack', 'discord', 'whatsapp', 'linkedin', 'x', 'email', 'calendar']
@@ -23,7 +23,21 @@ CARD = {'type': 'object', 'additionalProperties': False,
         'properties': {'type': {'enum': TYPES}, 'title': {'type': 'string'}, 'summary': {'type': 'string'},
                        'asker': {'type': 'string'}, 'deadline': {'type': ['string', 'null']},
                        'deadline_quote': {'type': ['string', 'null']},
-                       'options': {'type': 'array', 'items': OPTION, 'minItems': 2, 'maxItems': 2}}}
+                       'options': {'type': 'array', 'items': OPTION, 'minItems': 0, 'maxItems': 2}}}
+# The second reader: a model that sees only the card (never the messages) and lists what Chris couldn't follow.
+REVIEW_SYSTEM = open(os.path.join(HERE, 'review.md')).read()
+REVIEW_SCHEMA = {'type': 'object', 'additionalProperties': False, 'required': ['problems'],
+                 'properties': {'problems': {'type': 'array', 'items': {
+                     'type': 'object', 'additionalProperties': False, 'required': ['where', 'issue', 'ask'],
+                     'properties': {'where': {'type': 'string'}, 'issue': {'type': 'string'},
+                                    'ask': {'type': 'string'}}}}}}
+# After the review the framer gets its own input again, with its draft and the review appended (so the prompt cache
+# still covers everything before them), and writes the final card.
+REVISE_NOTE = ("\n\nYOUR DRAFT CARD:\n{draft}\n\nREVIEW: a reader who saw only this card (as Chris will) couldn't follow:\n"
+               "{problems}\n\nWrite the card again. Fix each point in a few words (say who or what it is), or drop the "
+               "reference if the decision doesn't need it. The card rules still hold: the summary stays two short "
+               "sentences, facts come only from the messages, and the options stay as they were unless a point is "
+               "about them. Don't add detail the review didn't ask for.")
 SCHEMA = {'type': 'object', 'additionalProperties': False, 'required': ['is_ask', 'ask_reason', 'resolution', 'card'],
           'properties': {'is_ask': {'type': 'boolean'}, 'ask_reason': {'type': 'string'},
                          'resolution': {'type': ['string', 'null']},
