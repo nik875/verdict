@@ -58,10 +58,12 @@ In every other case, `resolution` is null.
   - `intro`;
   - `general`.
 - `title`: at most 8 words, naming the matter.
-- `summary`: EXACTLY two short sentences (about 15 words each), complete and never cut off. It describes what the
-  decision is about; it does not recite or quote the messages. First, who wants what, in your own words. Second, the
-  key fact or constraint Chris needs to decide well, such as a deadline, stakes or prior context. Leave out background
-  that doesn't change the decision.
+- `summary`: EXACTLY two short sentences (about 15 words each), complete and never cut off. It is a briefing
+  **addressed to Chris himself**: write in the second person ("you", "your"), never "Chris" or "he". It tells him
+  what the decision is about; it does not recite or quote the messages. First, who wants what from him, in your own
+  words ("Ali Govani wants to book an intro call with you about your raise."). Second, the key fact or constraint he
+  needs to decide well, such as a deadline, stakes or prior context ("The booking link didn't come through."). Leave
+  out background that doesn't change the decision. The card shows no title, so the summary must stand on its own.
   - Use only facts stated in the messages.
   - No speculation: no "likely", "may", "probably" or "suggests".
   - No judgments of your own, such as "looks like spam" or "low value".
@@ -78,7 +80,8 @@ In every other case, `resolution` is null.
     press and unsolicited outreach brief.
   - Each option has:
     - `short`: 2–4 words, for a button.
-    - `label`: one sentence saying what Chris does.
+    - `label`: one sentence saying what Chris does, addressed to him in the imperative ("Ask Ali to resend the
+      link."), never "Chris …" or "he …".
     - `actions`: the messages the app will send to carry it out, in order. Each action has:
       - `verb`: the network, one of `slack`, `discord`, `whatsapp`, `linkedin`, `x`, `email`. Use `calendar` only to
         block time on Chris's own calendar.

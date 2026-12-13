@@ -90,8 +90,7 @@ function frontHTML(d) {
         <button class="ta ta-remind" type="button" aria-label="Remind me later with a calendar block">${BELL_SVG}Remind me</button>
       </div>
       <button class="source open-thread" type="button"${OPEN_THREAD_ON ? '' : ' disabled'} aria-label="${OPEN_THREAD_ON ? 'Open the thread: ' : 'Open thread, not available yet: '}from ${esc(d.source.from)} via ${CH[d.source.ch].label}">${badge(d.source.ch)}<span>From <b>${esc(d.source.from)}</b> via ${CH[d.source.ch].label}${d.source.time ? ` · ${esc(d.source.time)}` : ''}</span>${OUT_SVG}</button>
-      <h2 class="title">${esc(d.title)}</h2>
-      <p class="summary">${esc(d.summary)}</p>
+      <p class="summary lead">${esc(d.summary)}</p>
       ${d.error ? `<p class="card-error">${esc(d.error)}. Swipe to try again.</p>` : ''}
       <div class="mic-zone">
         <button class="kbd" type="button" aria-label="Type what you want">${KBD_SVG}</button>
@@ -106,7 +105,7 @@ function optionHTML(d, side) {
       <div class="tag">${esc(o.short)}</div>
       <h2 class="title">${esc(o.title)}</h2>
       <p class="summary">${esc(o.summary)}</p>
-      <div class="label">Who hears from you</div>
+      <div class="label">Proposed Sends</div>
       <ul class="actions">${o.actions.map((a, i) => actionRow(a, i)).join('')}</ul>
       <div class="mic-zone">
         <button class="kbd" type="button" aria-label="Type what you want">${KBD_SVG}</button>
@@ -123,7 +122,7 @@ function wildHTML(d, v, label, chain) {
       <blockquote class="quote">${quotes}</blockquote>
       <h2 class="title">${esc(v.title)}</h2>
       <p class="summary">${esc(v.summary)}</p>
-      <div class="label">Who hears from you</div>
+      <div class="label">Proposed Sends</div>
       <ul class="actions">${v.actions.map((a, i) => actionRow(a, i)).join('')}</ul>
       <div class="mic-zone">
         <button class="kbd" type="button" aria-label="Type a change">${KBD_SVG}</button>

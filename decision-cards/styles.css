@@ -338,6 +338,12 @@ button { font: inherit; color: inherit; }
 
 /* vertical balance: content sits in the middle of the tall card */
 .front .title { margin-top: auto; }
+.front .summary.lead {
+  margin: auto 0 0; padding-top: max(14px, 4cqw);
+  font-family: var(--serif); font-size: max(20px, 6.4cqw); line-height: 1.32; color: var(--ink);
+  font-variation-settings: "opsz" 36;
+}
+.face.dense .summary.lead { font-size: max(17px, 5.4cqw); }
 .back .tag, .wild-face .tag { margin-top: auto; }
 .wild-face .body::after { content: ""; margin-top: auto; order: 9; }
 .front.wild-face .title { margin-top: max(18px, 5cqw); }
