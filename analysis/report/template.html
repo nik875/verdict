@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Chris's message attention</title>
+<meta name="claude:search" content="An analysis report with two figures about a CEO's incoming chat messages. The first shows messages per day by platform, plus where they come from and what they are about, split by whether he engaged. The second lists 14 kinds of conversation with a count, a one-line definition and a real message transcript for each. Also an inbox audit or message triage study.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@700&family=Red+Hat+Text:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#f4f5f8,#070f26);--panel:light-dark(#fff,#0f1a3a);--ink:light-dark(#141821,#eef1f8);--mute:light-dark(#5b6272,#a3abc0);
+--rule:light-dark(#e3e6ee,#22305a);--band:#0b1f4b;--acc:light-dark(#e0115f,#ff4d8a);--rest:light-dark(#c9cfdc,#34406a);--me:light-dark(#fde7ef,#3a1530);
+--s1:light-dark(#257de0,#338ced);--s2:light-dark(#f47230,#e76624);--s3:light-dark(#00b894,#00a888);--s4:light-dark(#f2a600,#d28e05);--s5:light-dark(#ee7fac,#e24d8b);--s6:light-dark(#008a17,#0aac23)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Red Hat Text",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Red Hat Display",system-ui,sans-serif;line-height:1.08;margin:0;font-weight:700}
+.band{padding-block:clamp(28px,4vw,52px);padding-inline:max(5vw,16px)}
+.wrap{max-width:1080px;margin:0 auto}
+header{background:var(--band);color:#fff}
+header h1{font-size:clamp(30px,4.6vw,48px);max-width:20ch}
+.kpis{display:flex;flex-wrap:wrap;gap:16px 40px;margin-top:24px}
+.kpi b{display:block;font:700 clamp(32px,4vw,44px)/1 "Red Hat Display",sans-serif}
+.kpi b.a{color:#ff6b9b}
+.kpi span{color:#c9d3ee;font-size:14px}
+.note{font-size:13px;color:var(--mute)}
+header .note{color:#9fb0db;margin:20px 0 0}
+h2{font-size:clamp(24px,3vw,34px);margin-bottom:8px}
+.lede{color:var(--mute);max-width:68ch;margin:0 0 18px}
+.fig{background:var(--panel);border:1px solid var(--rule);border-radius:10px;padding:clamp(14px,2vw,22px)}
+h3{font-size:18px;margin-bottom:6px}
+.legend{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:14px;color:var(--mute);margin:0 0 8px}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+#daily{width:100%;height:240px;display:block}
+#daily text{fill:var(--mute);font-size:12px}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));gap:16px;margin-top:16px}
+.rows{display:grid;gap:7px}
+.row{display:grid;grid-template-columns:minmax(0,12em) minmax(0,1fr) 2.6em;gap:10px;align-items:center;font-size:14px}
+.row .l{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row .v{text-align:right;font-variant-numeric:tabular-nums;color:var(--mute)}
+.bar{display:flex;gap:2px;height:14px}
+.bar span{height:100%}.bar span:last-child{border-radius:0 4px 4px 0}
+.e{background:var(--acc)}.r{background:var(--rest)}
+.groups{display:grid;gap:12px}
+.g{background:var(--panel);border:1px solid var(--rule);border-radius:10px;padding:16px clamp(14px,2vw,22px)}
+.g header{background:none;color:inherit;display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 16px;align-items:baseline}
+.g h3{font-size:20px;margin:0}
+.g .stat{font-size:14px;color:var(--mute)}
+.g .def{margin:4px 0 12px;color:var(--mute)}
+.tx{border-left:3px solid var(--rule);padding-left:12px;display:grid;gap:5px;font-size:15px}
+.tx .when{font-size:13px;color:var(--mute)}
+.m{display:grid;grid-template-columns:3.4em minmax(0,1fr);gap:8px}
+.m time{font-size:13px;color:var(--mute);font-variant-numeric:tabular-nums;padding-top:2px}
+.m p{margin:0}
+.m b{font-weight:600}
+.m.c p{background:var(--me);border-radius:6px;padding:2px 8px;margin-left:-8px}
+.m.c b{color:var(--acc)}
+.gap{font-size:13px;color:var(--mute);padding-left:3.4em;margin-left:8px}
+#tip{position:fixed;pointer-events:none;background:var(--ink);color:var(--bg);font-size:13px;line-height:1.4;padding:7px 10px;border-radius:6px;max-width:240px;opacity:0;z-index:9}
+footer{font-size:13px;color:var(--mute)}
+</style>
+</head>
+<body>
+<header class="band"><div class="wrap">
+<h1 id="headline">Chat messages that reach Chris each day, and the ones he engages with.</h1>
+<div class="kpis" id="kpis"></div>
+<p class="note">Oct 12 – Dec 12, 2026. Private hackathon data: don't share outside the hackathon.</p>
+</div></header>
+
+<section class="band"><div class="wrap">
+<h2>What arrives each day</h2>
+<p class="lede">Most of it is group chatter he isn't part of. "Engaged" means he wrote in that chat within 48 hours.</p>
+<div class="fig">
+<h3>Inbound messages per day</h3>
+<div class="legend" id="leg"></div>
+<svg id="daily" role="img" aria-label="Stacked bars of inbound messages per day by platform"></svg>
+<p class="note">Email only appears in the export from Dec 10. Dec 12 is a partial day.</p>
+</div>
+<div class="two">
+<div class="fig"><h3>Where it comes from</h3><div class="legend"><span><i class="e"></i>He engaged</span><span><i class="r"></i>He didn't</span></div><div class="rows" id="chan"></div><p class="note">Chat messages a day. # marks a group channel.</p></div>
+<div class="fig"><h3>What it's about</h3><div class="legend"><span><i class="e"></i>He engaged</span><span><i class="r"></i>He didn't</span></div><div class="rows" id="cat"></div><p class="note">Chat messages a day, by the category of their conversation.</p></div>
+</div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+<h2>The 14 kinds of conversation</h2>
+<p class="lede"><span id="nconv"></span> conversations that involve him, grouped by topic, each with a recent real transcript. His messages are highlighted. Times are Central.</p>
+<div class="groups" id="groups"></div>
+</div></section>
+
+<footer class="band" style="padding-top:0"><div class="wrap">
+<p>How this was made: chat split into conversations at gaps of more than 6 hours, each described by Claude Haiku and then grouped. Email has no replies in the data, so it isn't grouped. Personal and one-off conversations are left out. Some names, links and long messages are trimmed.</p>
+</div></footer>
+<div id="tip" role="tooltip"></div>
+
+<script>
+{
+const D=__DATA__;
+const G=__GROUPS__;
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const PL=[['slack','Slack','--s1'],['whatsapp','WhatsApp','--s2'],['discord','Discord','--s3'],['email','Email','--s4'],['linkedin','LinkedIn','--s5'],['twitter','X','--s6']];
+const PN=Object.fromEntries(PL.map(p=>[p[0],p[1]]));
+const CAT={uninvolved_group:'Group chatter he isn’t in',press_pr:'Press and PR',scheduling_logistics:'Scheduling',money_ops:'Money and payroll',legal_admin_paperwork:'Paperwork',funding_strategy:'Funding and strategy',research_substance:'Research',spend_approval:'Spending approvals',access_tools_admin:'Tool access',social_relationship:'Social',people_hiring:'Hiring and people',system_notice:'System notices',other:'Other',chris_delegating:'Handing off tasks',cold_inbound:'Unsolicited outreach',fyi_update:'Updates, no ask',personal:'Personal'};
+const uninv=D.by_cat.find(r=>r.k==='uninvolved_group');
+document.getElementById('headline').textContent=`About ${Math.round(D.chat_perday)} chat messages reach Chris a day. He engages with ${Math.round(D.engaged_perday)}.`;
+document.getElementById('nconv').textContent=G.reduce((a,g)=>a+g.n,0);
+document.getElementById('kpis').innerHTML=[[D.chat_perday,'chat messages in, per day',''],[D.engaged_perday,'he engaged with','a'],[uninv.perday,'group chatter he isn’t part of','']]
+ .map(k=>`<div class="kpi"><b class="${k[2]}">${esc(k[0])}</b><span>${esc(k[1])}</span></div>`).join('');
+document.getElementById('leg').innerHTML=PL.map(p=>`<span><i style="background:var(${p[2]})"></i>${p[1]}</span>`).join('');
+const tip=document.getElementById('tip');
+document.addEventListener('pointermove',e=>{const t=e.target.closest('[data-tip]');if(!t){tip.style.opacity=0;return}
+ tip.innerHTML=t.dataset.tip;tip.style.opacity=1;const w=tip.offsetWidth,h=tip.offsetHeight;let x=e.clientX+14,y=e.clientY+14;
+ if(x+w>innerWidth-8)x=e.clientX-w-14;if(y+h>innerHeight-8)y=e.clientY-h-14;tip.style.left=x+'px';tip.style.top=y+'px'});
+const svg=document.getElementById('daily');
+const dt=s=>new Date(s+'T12:00:00');
+function draw(){
+ const W=svg.clientWidth,H=240,L=34,R=4,T=8,B=24,n=D.daily.length;
+ const tot=D.daily.map(d=>PL.reduce((a,p)=>a+d[p[0]],0)),mx=Math.ceil(Math.max(...tot)/50)*50;
+ const bw=(W-L-R)/n,y=v=>T+(H-T-B)*(1-v/mx);let s='';
+ for(let v=0;v<=mx;v+=100)s+=`<line x1="${L}" x2="${W-R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--rule)"/><text x="${L-6}" y="${y(v)+4}" text-anchor="end">${v}</text>`;
+ D.daily.forEach((d,i)=>{let a=0;const x=L+i*bw+Math.min(1,bw*.12),w=Math.max(1,bw-Math.min(2,bw*.24));
+  PL.forEach(p=>{const v=d[p[0]];if(!v)return;const y1=y(a+v),y0=y(a);s+=`<rect x="${x}" y="${y1}" width="${w}" height="${Math.max(0,y0-y1-(a?1:0))}" fill="var(${p[2]})"/>`;a+=v});
+  const D0=dt(d.d);if(D0.getDay()===1&&D0.getDate()<=7)s+=`<text x="${x}" y="${H-6}">${D0.toLocaleDateString('en-US',{month:'short'})}</text>`;
+  const t=`<b>${D0.toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'})}</b><br>${tot[i]} in`+PL.filter(p=>d[p[0]]).map(p=>`<br>${p[1]}: ${d[p[0]]}`).join('');
+  s+=`<rect x="${L+i*bw}" y="${T}" width="${bw}" height="${H-T-B}" fill="transparent" data-tip="${esc(t)}"/>`});
+ svg.innerHTML=s}
+const ro=new ResizeObserver(draw);ro.observe(svg);
+const fold=(a,k,lab)=>{const top=a.slice(0,k),rest=a.slice(k),n=rest.reduce((s,r)=>s+r.n,0),e=rest.reduce((s,r)=>s+r.n*r.eng/100,0);
+ return [...top,{k:lab,n,perday:+(n/D.days).toFixed(1),eng:Math.round(100*e/n)}]};
+const rows=(el,data,lab)=>{const mx=Math.max(...data.map(r=>r.perday));
+ document.getElementById(el).innerHTML=data.map(r=>{const e=r.perday*r.eng/100,o=r.perday-e,name=lab(r);
+  const t=`<b>${esc(name)}</b><br>${r.perday} a day, ${r.n} in total<br>He engaged with ${r.eng}%`;
+  return `<div class="row" data-tip="${esc(t)}"><span class="l">${esc(name)}</span><span class="bar">${e>=.05?`<span class="e" style="width:${e/mx*100}%"></span>`:''}<span class="r" style="width:${o/mx*100}%"></span></span><span class="v">${r.perday}</span></div>`}).join('')};
+rows('chan',fold(D.by_channel,9,'Everything else'),r=>r.k==='#General'?'#General (WhatsApp)':r.k);
+rows('cat',fold(D.by_cat.filter(r=>r.k!=='personal'&&r.k!=='other'),10,'Other categories'),r=>CAT[r.k]||r.k);
+document.getElementById('groups').innerHTML=G.map(g=>`<article class="g" id="g-${g.key}">
+<header><h3>${esc(g.name)}</h3><span class="stat">${g.n} conversations · he replied in ${g.replied}%</span></header>
+<p class="def">${esc(g.def)}</p>
+<div class="tx"><div class="when">${esc(g.when)}</div>${g.tx.map(m=>m[0]==='gap'?`<div class="gap">${esc(m[1])}</div>`:`<div class="m${m[1]==='Chris'?' c':''}"><time>${esc(m[0])}</time><p><b>${esc(m[1])}:</b> ${esc(m[2])}</p></div>`).join('')}</div>
+</article>`).join('');
+}
+</script>
+</body>
+</html>

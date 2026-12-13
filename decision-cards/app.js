@@ -1,0 +1,1076 @@
+'use strict';
+
+/* =========================================================
+   Data: the three Dec 7 decision events (demo replay)
+   ========================================================= */
+const CH = {
+  slack:    { app: 'slack://open', label: 'Slack',    color: '#611f69', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M9 4 7 20M17 4l-2 16M4 9h16M3.5 15h16"/></svg>' },
+  linkedin: { app: 'linkedin://messaging', label: 'LinkedIn', color: '#0a66c2', icon: '<span class="in">in</span>' },
+  discord:  { app: 'discord://-/channels/@me', label: 'Discord',  color: '#5865f2', icon: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-7l-4 3.5V17H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z"/><circle cx="9" cy="11" r="1.4" fill="#5865f2"/><circle cx="15" cy="11" r="1.4" fill="#5865f2"/></svg>' },
+  calendar: { label: 'Calendar', color: '#1e8e3e', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="4" y="5.5" width="16" height="14.5" rx="2.5"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/></svg>' },
+  email:    { label: 'Email',    color: '#b5482f', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><rect x="3.5" y="5.5" width="17" height="13" rx="2"/><path d="m4 7 8 6 8-6"/></svg>' },
+};
+const KBD_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 4.5 12 2l2.5 2.5"/><rect x="3" y="8" width="18" height="12" rx="2.5"/><path d="M7 12h.01M10.3 12h.01M13.7 12h.01M17 12h.01M8 16h8"/></svg>';
+const MIC_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
+
+// DECISIONS and DRAFTS come from demo-data.js (gitignored; see demo-data.example.js).
+
+/* =========================================================
+   Helpers
+   ========================================================= */
+const $ = (s, r = document) => r.querySelector(s);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const nextFrame = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const buzz = p => { try { const ua = navigator.userActivation; if (ua && !ua.hasBeenActive) return; navigator.vibrate && navigator.vibrate(p); } catch (_) {} };
+
+function hue(name) { let h = 0; for (const c of name) h = (h * 31 + c.charCodeAt(0)) % 360; return h; }
+function initials(name) { return name === 'You' ? 'You' : name.split(/\s+/).map(p => p[0]).slice(0, 2).join('').toUpperCase(); }
+function badge(ch) { const c = CH[ch]; return `<span class="badge" style="background:${c.color}">${c.icon}</span>`; }
+function corners() { return ''; }
+const draftOf = a => a.msg ?? DRAFTS[a.what] ?? a.what;
+function actionRow(a, i) {
+  const isYou = a.who === 'You';
+  const bg = isYou ? '#8a7d63' : `hsl(${hue(a.who)} 34% 40%)`;
+  const line = a.msg != null ? a.msg.replace(/\s+/g, ' ') : a.what;
+  return `<li class="act${a.msg != null ? ' edited' : ''}" data-act="${i}" role="button" tabindex="0" aria-label="See or edit what ${esc(isYou ? 'goes on your calendar' : a.who + ' receives')}">
+      <span class="avatar${isYou ? ' you' : ''}" style="background:${bg}">${initials(a.who)}</span>
+      <div class="act-main">
+        <div class="act-who"><span class="act-name">${esc(isYou ? 'Your calendar' : a.who)}</span><span class="act-via">${badge(a.ch)}${CH[a.ch].label}${a.count ? ` · ${a.count} messages` : ''}${a.msg != null ? ' · <b class="act-edited">edited</b>' : ''}</span></div>
+        <div class="act-what">${esc(line)}</div>
+      </div>
+      <span class="act-open" aria-hidden="true">›</span>
+    </li>`;
+}
+function patternHTML() { return ''; }
+const X_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>';
+const OUT_SVG = '<svg class="out" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 5h5v5M19 5l-8 8M17 14v4a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1h4"/></svg>';
+const BELL_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/></svg>';
+function frontHTML(d) {
+  return `${corners(d)}
+    <div class="body">
+      <div class="top-actions">
+        <button class="ta ta-dismiss" type="button" aria-label="Dismiss: handle it yourself, messages stay unread">Dismiss</button>
+        <button class="ta ta-remind" type="button" aria-label="Remind me later with a calendar block">${BELL_SVG}Remind me</button>
+      </div>
+      <button class="source open-thread" type="button" aria-label="Open the thread: from ${esc(d.source.from)} via ${CH[d.source.ch].label}">${badge(d.source.ch)}<span>From <b>${esc(d.source.from)}</b> via ${CH[d.source.ch].label}</span>${OUT_SVG}</button>
+      <h2 class="title">${esc(d.title)}</h2>
+      <p class="summary">${esc(d.summary)}</p>
+      <div class="mic-zone">
+        <button class="kbd" type="button" aria-label="Type what you want">${KBD_SVG}</button>
+        <button class="mic" type="button" aria-label="Hold to say what you want">${MIC_SVG}</button>
+      </div>
+    </div>`;
+}
+function optionHTML(d, side) {
+  const o = d.options[side];
+  return `${corners(d)}
+    <div class="body">
+      <div class="tag">${esc(o.short)}</div>
+      <h2 class="title">${esc(o.title)}</h2>
+      <p class="summary">${esc(o.summary)}</p>
+      <div class="label">Who hears from you</div>
+      <ul class="actions">${o.actions.map((a, i) => actionRow(a, i)).join('')}</ul>
+      <div class="mic-zone">
+        <button class="kbd" type="button" aria-label="Type what you want">${KBD_SVG}</button>
+        <button class="mic" type="button" aria-label="Hold to change this option">${MIC_SVG}</button>
+      </div>
+    </div>`;
+}
+function wildHTML(d, v, label, chain) {
+  const quotes = (chain && chain.length ? chain : [v.transcript]).map(q => `<p>“${esc(q)}”</p>`).join('');
+  return `${corners(d)}
+    <button class="dismiss" type="button" aria-label="Close and go back">${X_SVG}</button>
+    <div class="body">
+      <div class="tag">${MIC_SVG} ${esc(label)}</div>
+      <blockquote class="quote">${quotes}</blockquote>
+      <h2 class="title">${esc(v.title)}</h2>
+      <p class="summary">${esc(v.summary)}</p>
+      <div class="label">Who hears from you</div>
+      <ul class="actions">${v.actions.map((a, i) => actionRow(a, i)).join('')}</ul>
+      <div class="mic-zone">
+        <button class="kbd" type="button" aria-label="Type a change">${KBD_SVG}</button>
+        <button class="mic" type="button" aria-label="Hold to change this">${MIC_SVG}</button>
+      </div>
+    </div>`;
+}
+
+/* =========================================================
+   Elements & state
+   ========================================================= */
+const app = $('#app'), table = $('#table'), deckSlot = $('#deck');
+const listenEl = $('#listen'), listenText = $('#listenText'), listenLabel = $('#listenLabel'), listenMic = $('#listenMic'), wave = $('#wave');
+const countEl = $('#count'), countNum = $('#countNum'), liveEl = $('#live');
+let S = null;
+
+function makeCard(kind, d, src) {
+  const slot = document.createElement('div');
+  slot.className = 'slot';
+  slot.innerHTML = `<div class="card-wrap"><div class="lift"><div class="card">
+      <section class="face front ${kind === 'wild' ? 'wild-face' : ''}"></section>
+      <section class="face back pattern ${kind === 'wild' ? 'wild' : ''}"></section>
+    </div></div></div>`;
+  const c = {
+    kind, d, slot, src,
+    wrap: $('.card-wrap', slot), lift: $('.lift', slot), card: $('.card', slot),
+    front: $('.front', slot), back: $('.back', slot),
+    side: 'front', backSide: null, ry: 180, w: [0, 0, 0, 1], busy: true, anim: null,
+  };
+  c.front.innerHTML = kind === 'wild' ? wildHTML(d, src.v, src.label, src.chain) : frontHTML(d);
+  c.back.innerHTML = patternHTML(kind === 'wild');
+  table.appendChild(slot);
+  if (kind !== 'wild') fitFace(c.front, 1);
+  setCard(c, 180);
+  attachDrag(c);
+  return c;
+}
+
+/* =========================================================
+   Motion. Everything is driven from JS so the face that is
+   turned away is hidden at exactly 90° in every browser
+   (no reliance on backface-visibility alone).
+   ========================================================= */
+function bezier(x1, y1, x2, y2) {
+  const ax = 3 * x1 - 3 * x2 + 1, bx = 3 * x2 - 6 * x1, cx = 3 * x1;
+  const ay = 3 * y1 - 3 * y2 + 1, by = 3 * y2 - 6 * y1, cy = 3 * y1;
+  const X = s => ((ax * s + bx) * s + cx) * s, Y = s => ((ay * s + by) * s + cy) * s, dX = s => (3 * ax * s + 2 * bx) * s + cx;
+  return t => {
+    if (t <= 0) return 0; if (t >= 1) return 1;
+    let lo = 0, hi = 1, s = t;
+    for (let i = 0; i < 8; i++) { const e = X(s) - t; const d = dX(s); if (Math.abs(e) < 1e-6 || Math.abs(d) < 1e-6) break; s -= e / d; }
+    if (!(s >= 0 && s <= 1) || Math.abs(X(s) - t) > 1e-4) { s = t; for (let i = 0; i < 24; i++) { if (X(s) < t) lo = s; else hi = s; s = (lo + hi) / 2; } }
+    return Y(s);
+  };
+}
+const EASE = {
+  out: bezier(.2, .8, .2, 1), spring: bezier(.34, 1.45, .5, 1), deal: bezier(.2, .9, .25, 1.04),
+  throw: bezier(.3, .55, .6, 1), inOut: bezier(.45, 0, .55, 1), drop: bezier(.5, 0, .75, 0),
+  pop: bezier(.22, 1.12, .36, 1), wind: bezier(.3, .7, .4, 1),
+};
+
+function setWrap(c, x = 0, y = 0, r = 0, s = 1) {
+  c.w = [x, y, r, s];
+  c.wrap.style.transform = `translate3d(${x}px, ${y}px, 0) rotate(${r}deg) scale(${s})`;
+}
+function setCard(c, ry) {
+  c.ry = ry;
+  c.card.style.transform = `rotateY(${ry}deg)`;
+  const frontUp = Math.cos((ry * Math.PI) / 180) >= 0;
+  if (c.frontUp !== frontUp) {
+    c.frontUp = frontUp;
+    c.front.style.visibility = frontUp ? '' : 'hidden';
+    c.back.style.visibility = frontUp ? 'hidden' : '';
+    c.front.setAttribute('aria-hidden', !frontUp); c.back.setAttribute('aria-hidden', frontUp);
+  }
+  const t = Math.abs(Math.sin((ry * Math.PI) / 180));
+  (frontUp ? c.front : c.back).querySelector('.sheen')?.style.setProperty('opacity', (t * 0.85).toFixed(3));
+}
+function animate(c, { ry, wrap = [0, 0, 0, 1], ms = 560, ease = 'out', lift = false }) {
+  if (c.anim) c.anim.stop();
+  const fn = EASE[ease] || EASE.out;
+  const r0 = c.ry, r1 = ry === undefined ? c.ry : ry, w0 = c.w.slice(), w1 = wrap;
+  if (lift && !REDUCED) { c.lift.classList.remove('lifting'); void c.lift.offsetWidth; c.lift.classList.add('lifting'); }
+  return new Promise(res => {
+    const t0 = performance.now();
+    let raf = 0, done = false;
+    const stop = () => { if (done) return; done = true; cancelAnimationFrame(raf); if (c.anim === handle) c.anim = null; res(); };
+    const handle = { stop };
+    c.anim = handle;
+    const step = now => {
+      if (done) return;
+      const k = REDUCED ? 1 : clamp((now - t0) / ms, 0, 1), e = fn(k);
+      setCard(c, r0 + (r1 - r0) * e);
+      setWrap(c, ...w0.map((v, i) => v + (w1[i] - v) * e));
+      if (k < 1) raf = requestAnimationFrame(step); else stop();
+    };
+    raf = requestAnimationFrame(step);
+  });
+}
+function setBack(c, side) {
+  if (c.backSide === side) return;
+  c.backSide = side;
+  c.back.classList.remove('pattern', 'wild');
+  c.back.classList.toggle('remind-face', side === 'remind');
+  c.back.innerHTML = side === 'remind' ? remindHTML(c) : optionHTML(c.d, side);
+  fitFace(c.back);
+  c.frontUp = undefined; setCard(c, c.ry);
+}
+
+/* =========================================================
+   Drag / swipe (pointer events: touch, pen and mouse)
+   ========================================================= */
+const FLIP_PX = 80;    // past ~90° of turn commits a flip
+const TURN_PX = 160;   // drag distance for a full 180° turn
+const THROW_PX = 95;   // commit distance for a throw
+const VEL = 0.5;       // px/ms flick velocity that also commits
+const HOLD_MS = 180;   // mic must be held this long (and still) before listening
+
+function attachDrag(c) {
+  let id = null, x0 = 0, y0 = 0, dx = 0, dy = 0, samples = [], captured = false, holdT = null, onMic = false, axis = null;
+
+  c.wrap.addEventListener('pointerdown', e => {
+    let target = e.target;
+    if (c.teaching) {                        // a touch always wins over the hint wiggle
+      stopTeach(c);
+      target = document.elementFromPoint(e.clientX, e.clientY) || target;  // card is now flat again
+    }
+    if (c.busy || S.locked || id !== null || L) return;
+    if (S.wild && c !== S.wild) return;
+    const btn = target.closest('button');
+    if (btn && !btn.matches('.mic')) return;
+    id = e.pointerId; x0 = e.clientX; y0 = e.clientY; dx = dy = 0; captured = false; axis = null;
+    c.dragged = false; c.dragging = true;
+    samples = [{ t: e.timeStamp, x: e.clientX }];
+    c.grabY = (e.clientY - c.wrap.getBoundingClientRect().top) / c.wrap.offsetHeight; // 0..1 for torque
+    onMic = !!(btn && btn.matches('.mic')) && (!S.wild || c === S.wild);
+    if (onMic) {
+      e.preventDefault();
+      btn.classList.add('holding');
+      holdT = setTimeout(() => {
+        holdT = null;
+        if (id !== e.pointerId || Math.hypot(dx, dy) > 8 || c.busy || S.locked) return;
+        id = null; c.dragging = false;     // the press becomes a voice hold
+        micPointer = e.pointerId;
+        startListen(c);
+      }, HOLD_MS);
+    }
+  });
+
+  c.wrap.addEventListener('pointermove', e => {
+    if (e.pointerId !== id) return;
+    dx = e.clientX - x0; dy = e.clientY - y0;
+    if (!captured && Math.hypot(dx, dy) > 6) {
+      captured = true; c.dragged = true;
+      axis = Math.abs(dx) >= Math.abs(dy) * 0.7 ? 'x' : 'y';  // a scroll-like drag never flips
+      clearTimeout(holdT); holdT = null;
+      document.querySelectorAll('.mic.holding').forEach(m => m.classList.remove('holding'));
+      try { c.wrap.setPointerCapture(id); } catch (_) {}
+    }
+    samples.push({ t: e.timeStamp, x: e.clientX });
+    if (samples.length > 12) samples.shift();
+    if (captured && axis === 'x') track(c, dx, dy);
+  });
+
+  const end = e => {
+    if (e.pointerId !== id) return;
+    id = null; c.dragging = false;
+    const wasMic = onMic && holdT !== null;
+    clearTimeout(holdT); holdT = null; onMic = false;
+    if (micPointer === null) document.querySelectorAll('.mic.holding').forEach(m => m.classList.remove('holding'));
+    try { c.wrap.releasePointerCapture(e.pointerId); } catch (_) {}
+    if (!captured) { if (wasMic && e.type === 'pointerup') nudgeMic(c); return; }
+    const last = samples[samples.length - 1];
+    const first = samples.filter(s => last && last.t - s.t <= 120)[0];
+    const vx = last && first && last.t > first.t ? (last.x - first.x) / (last.t - first.t) : 0;
+    release(c, dx, dy, vx, e.type === 'pointercancel' || axis !== 'x');
+    dx = dy = 0;
+  };
+  c.wrap.addEventListener('pointerup', end);
+  c.wrap.addEventListener('pointercancel', end);
+}
+
+const sideRy = side => (side === 'left' ? -180 : side === 'front' ? 0 : 180);
+function intent(c, dir) {
+  if (c.side === 'remind') return 'back';           // any swipe on the reminder screen turns it back
+  // an edited option keeps that option's direction: same way sends, the other way goes back
+  if (c.kind === 'wild') return !c.src.dir || c.src.dir === dir ? 'throw' : 'back';
+  if (c.side === 'front') return 'flip';
+  return c.side === dir ? 'throw' : 'back';
+}
+
+function track(c, dx, dy) {
+  const dir = dx < 0 ? 'left' : 'right';
+  const what = intent(c, dir);
+  if (what === 'back' && c.kind === 'wild') {
+    const torque = (c.grabY ?? 0.5) < 0.5 ? 1 : -1;
+    setWrap(c, dx, dy * 0.9, dx * 0.05 * torque);
+    stamp(c, 0);
+  } else if (what === 'throw') {
+    // held to the finger: follows x and y, with torque from where it was grabbed
+    const torque = (c.grabY ?? 0.5) < 0.5 ? 1 : -1;
+    setWrap(c, dx, dy * 0.9, dx * 0.06 * torque);
+    if (c.kind !== 'wild') setCard(c, c.side === 'left' ? -180 : 180);
+    stamp(c, clamp(Math.abs(dx) / THROW_PX, 0, 1), dir);
+  } else {
+    if (what === 'flip' && dx !== 0) setBack(c, dir);
+    const base = sideRy(c.side);
+    // a flip only turns the card in place; it never moves until the flip is complete
+    setCard(c, base + Math.sign(dx) * clamp(Math.abs(dx) / TURN_PX, 0, 1) * 180);
+    stamp(c, 0);
+  }
+}
+
+function stamp(c, p, dir) {
+  const st = (c.kind === 'wild' ? c.front : c.back).querySelector('.stamp');
+  if (!st) return;
+  st.style.opacity = (p * p).toFixed(3);
+  st.style.transform = `translate(-50%, -50%) rotate(${dir === 'left' ? 8 : -8}deg) scale(${1.15 - p * 0.15})`;
+}
+
+async function release(c, dx, dy, vx, cancelled) {
+  if (c.busy) return;
+  const dir = dx < 0 ? 'left' : 'right';
+  const what = intent(c, dir);
+  const need = what === 'throw' ? THROW_PX : FLIP_PX;
+  const flick = Math.abs(vx) > VEL && Math.sign(vx) === Math.sign(dx) && Math.abs(dx) > 24;
+  if (!cancelled && (Math.abs(dx) > need || flick)) {
+    if (what === 'flip') return flip(c, dir);
+    if (what === 'back') return c.kind === 'wild' ? dismissWild(dir, dy) : flip(c, 'front');
+    return play(c, dir, dx, dy, vx);
+  }
+  c.busy = true;  // spring back
+  stamp(c, 0);
+  const base = sideRy(c.side);
+  await animate(c, { ry: c.kind === 'wild' ? 0 : base, ms: 420, ease: 'spring' });
+  c.busy = false;
+}
+
+async function flip(c, to) {
+  c.busy = true;
+  if (to !== 'front') setBack(c, to);
+  const ry = sideRy(to);
+  buzz(8);
+  await animate(c, { ry, ms: 600, lift: true });
+  c.side = to;
+  c.busy = false;
+  announce(to === 'front' ? c.d.title : to === 'remind' ? 'Remind me: ' + remindWhen(c.later) : `Option: ${c.d.options[to].title}. Swipe ${to} again to send.`);
+}
+
+async function play(c, dir, dx = 0, dy = 0, vx = 0) {
+  c.busy = true; S.locked = true;
+  const sgn = dir === 'left' ? -1 : 1;
+  const w = app.clientWidth;
+  const speed = Math.max(Math.abs(vx), 1.1);   // keep the throw's momentum
+  const ms = clamp(Math.round((w * 1.1) / speed), 260, 420);
+  stamp(c, 1, dir);
+  buzz([10, 40, 16]);
+  await animate(c, {
+    ry: c.kind === 'wild' ? 0 : (c.side === 'left' ? -180 : 180),
+    wrap: [sgn * w * 1.3, dy * 1.6 - 30, sgn * 28 * ((c.grabY ?? .5) < .5 ? 1 : -1), 1],
+    ms, ease: 'throw',
+  });
+  c.slot.remove();
+  const chosen = c.kind === 'wild' ? { ...c.src.v, viaVoice: true } : c.d.options[c.side];
+  if (c.kind === 'wild' && S.active) { const under = S.active.slot; under.classList.add('gone'); setTimeout(() => under.remove(), 450); }
+  record('played', chosen);
+  await recap(chosen);
+  advance();
+}
+
+/* =========================================================
+   Keyboard (desktop demo) + screen-reader announcements
+   ========================================================= */
+function announce(msg) { liveEl.textContent = msg; }
+function current() { return S && (S.wild || S.active); }
+async function press(dir) {
+  const c = current();
+  if (c && c.teaching) stopTeach(c);
+  if (!c || c.busy || c.dragging || S.locked || (S.active && S.active.dragging)) return;
+  const what = intent(c, dir);
+  if (what === 'flip') flip(c, dir);
+  else if (what === 'back') c.kind === 'wild' ? dismissWild(dir) : flip(c, 'front');
+  else {
+    c.busy = true;
+    const sgn = dir === 'left' ? -1 : 1;
+    stamp(c, .6, dir);
+    await animate(c, { wrap: [sgn * 40, -6, sgn * 4, 1], ms: 160, ease: 'wind' });
+    play(c, dir, sgn * 40, -6, sgn * 1.6);
+  }
+}
+
+let spaceDown = false;
+addEventListener('keydown', e => {
+  if (C || M || e.target.closest?.('textarea, input, .act')) return;
+  if (e.key === 'ArrowLeft') { e.preventDefault(); if (!e.repeat) press('left'); }
+  else if (e.key === 'ArrowRight') { e.preventDefault(); if (!e.repeat) press('right'); }
+  else if ((e.key === 'x' || e.key === 'X') && !S.wild) { skipCard(S.active); }
+  else if ((e.key === 'o' || e.key === 'O') && !S.wild) { openThread(S.active); }
+  else if ((e.key === 'r' || e.key === 'R') && !S.wild && S.active) { S.active.side === 'remind' ? confirmRemind(S.active) : openRemind(S.active); }
+  else if (e.key === 'Escape') { if (S.wild && !S.wild.busy && !S.locked) dismissWild(); }
+  else if (e.code === 'Space' && !e.repeat && !spaceDown) {
+    const c = S.wild || S.active;
+    if (c && c.teaching) stopTeach(c);
+    if (c && !c.busy && !c.dragging && !S.locked) { e.preventDefault(); spaceDown = true; startListen(c); }
+  }
+});
+addEventListener('keyup', e => { if (e.code === 'Space' && spaceDown) { spaceDown = false; stopListen(); } });
+const releaseAll = () => {
+  if (spaceDown) { spaceDown = false; stopListen(); }
+  if (micPointer !== null) { micPointer = null; document.querySelectorAll('.mic.holding').forEach(m => m.classList.remove('holding')); stopListen(); }
+};
+addEventListener('blur', releaseAll);
+document.addEventListener('visibilitychange', () => { if (document.hidden) releaseAll(); });
+
+/* =========================================================
+   Voice: hold-to-talk (scripted transcript for the demo)
+   ========================================================= */
+let L = null;
+let micPointer = null;
+function bindMic() {}
+addEventListener('contextmenu', e => { if (e.target.closest('.mic')) e.preventDefault(); });
+const upFace = c => (c.side === 'front' ? c.front : c.back);
+// what the voice note changes: the decision itself, or the option on screen
+function voiceSource(c) {
+  if (c.kind === 'wild') {
+    const r = c.d.refine, v = c.src.v;
+    const next = v.refined ? { ...v } : { title: v.title, summary: `${v.summary} ${r.note}`, actions: [...v.actions, r.add], refined: true };
+    return { ...c.src, v: { ...next, transcript: r.transcript }, revise: true };
+  }
+  if (c.side === 'front') return { v: c.d.voice, label: 'Your version' };
+  const o = c.d.options[c.side];
+  return { v: o.edit, label: `Edited · ${o.short}`, dir: c.side };
+}
+const micUp = e => { if (e.pointerId === micPointer) { micPointer = null; document.querySelectorAll('.mic.holding').forEach(m => m.classList.remove('holding')); stopListen(); } };
+addEventListener('pointerup', micUp, true);
+addEventListener('pointercancel', micUp, true);
+function nudgeMic(c) {
+  const m = $('.mic', upFace(c));
+  m.classList.remove('nudge'); void m.offsetWidth; m.classList.add('nudge');
+  toast('Press and hold the mic while you talk');
+}
+
+function startListen(c) {
+  if (L) return;
+  S.locked = true;
+  const src = voiceSource(c);
+  const words = src.v.transcript.split(' ');
+  L = { c, src, words, n: 0, t0: performance.now(), holding: true, timer: null, raf: null };
+  const r = $('.mic', upFace(c)).getBoundingClientRect(), a = app.getBoundingClientRect();
+  listenMic.style.left = (r.left + r.width / 2 - a.left) + 'px';
+  listenMic.style.top = (r.top + r.height / 2 - a.top) + 'px';
+  listenEl.classList.remove('drafting');
+  listenLabel.textContent = 'Listening';
+  listenText.innerHTML = '<span class="placeholder">Say what you want to happen…</span>';
+  listenEl.classList.add('on');
+  buzz(12);
+  const step = () => {   // reveal words like live speech recognition
+    if (!L) return;
+    if (L.n < L.words.length) { L.n++; renderWords(); }
+    L.timer = setTimeout(step, L.holding ? 150 + Math.random() * 90 : 28);
+    if (!L.holding && L.n >= L.words.length) { clearTimeout(L.timer); draft(); }
+  };
+  L.timer = setTimeout(step, 420);
+  if (!wave.children.length) for (let i = 0; i < 22; i++) wave.appendChild(document.createElement('i'));
+  const bars = [...wave.children];
+  const tick = t => {
+    if (!L) return;
+    const live = L.holding ? 1 : 0.15;
+    bars.forEach((b, i) => {
+      const env = Math.sin((i / (bars.length - 1)) * Math.PI);
+      b.style.height = (5 + live * env * (12 + 24 * Math.abs(Math.sin(t / 140 + i * 1.7) * Math.sin(t / 333 + i)))).toFixed(1) + 'px';
+    });
+    L.raf = requestAnimationFrame(tick);
+  };
+  L.raf = requestAnimationFrame(tick);
+}
+function renderWords() {
+  const ws = L.words.slice(0, L.n);
+  listenText.innerHTML = ws.map((w, i) =>
+    `<span class="w${i === ws.length - 1 && L.holding ? ' interim' : ''}">${esc(w)}</span>`).join(' ') + '<span class="caret"></span>';
+}
+function stopListen() {
+  if (!L || !L.holding) return;
+  L.holding = false;
+  if (performance.now() - L.t0 < 450 && L.n < 2) {   // a tap, not a hold
+    const c = L.c; endListen();
+    S.locked = false;
+    nudgeMic(c);
+    return;
+  }
+  if (L.n >= L.words.length) { clearTimeout(L.timer); draft(); }
+  else renderWords();
+}
+function endListen() {
+  if (!L) return;
+  clearTimeout(L.timer); cancelAnimationFrame(L.raf);
+  L = null;
+  listenEl.classList.remove('on', 'drafting');
+}
+async function draft() {
+  if (!L || L.drafting) return;
+  L.drafting = true;
+  renderWords();
+  listenEl.classList.add('drafting');
+  listenLabel.textContent = 'Drafting';
+  const c = L.c, src = L.src;
+  await wait(1100);
+  endListen();
+  propose(c, src);
+}
+
+/* ---------- Message editor: see and edit exactly what one person receives ---------- */
+const msgEl = $('#msgedit'), msgInput = $('#msgInput'), msgTo = $('#msgTo');
+let M = null;
+function actionsOn(c) {                 // the action list on the face that's showing
+  if (c.kind === 'wild') return c.src.v.actions;
+  if (c.side === 'left' || c.side === 'right') return c.d.options[c.side].actions;
+  return null;
+}
+function openMsg(c, i) {
+  const list = actionsOn(c);
+  if (M || C || !list || !list[i] || c.busy || S.locked) return;
+  const a = list[i];
+  S.locked = true;
+  M = { c, list, i };
+  const isYou = a.who === 'You';
+  msgTo.innerHTML = `<span class="avatar${isYou ? ' you' : ''}" style="background:${isYou ? '#8a7d63' : `hsl(${hue(a.who)} 34% 40%)`}">${initials(a.who)}</span>
+    <span><b>${esc(isYou ? 'Your calendar' : a.who)}</b><span class="act-via">${badge(a.ch)}${isYou ? 'Calendar block' : CH[a.ch].label}${a.count ? ` · ${a.count} messages` : ''}</span></span>`;
+  msgInput.value = draftOf(a);
+  const r = c.slot.getBoundingClientRect(), ar = app.getBoundingClientRect();
+  Object.assign(msgEl.style, { left: `${r.left - ar.left}px`, top: `${r.top - ar.top}px`, width: `${r.width}px`, height: `${r.height}px` });
+  msgEl.classList.add('on');
+  app.classList.add('composing');
+  c.slot.classList.add('composing');
+}
+function closeMsg(save) {
+  if (!M) return;
+  const { c, list, i } = M;
+  if (save) {
+    const a = list[i], text = msgInput.value.trim();
+    if (text && text !== draftOf(a)) {
+      // one post that tags several people (e.g. the intro) is edited once, for everyone on it
+      const shared = DRAFTS[a.what] != null ? list.filter(x => DRAFTS[x.what] === DRAFTS[a.what] && x.ch === a.ch) : [a];
+      shared.forEach(x => { x.msg = text; });
+    }
+  }
+  c.slot.classList.remove('composing');
+  app.classList.remove('composing');
+  msgEl.classList.remove('on');
+  msgInput.blur();
+  M = null; S.locked = false;
+  if (save) {
+    if (c.kind === 'wild') { c.front.innerHTML = wildHTML(c.d, c.src.v, c.src.label, c.src.chain); fitFace(c.front); }
+    else { const side = c.side; c.backSide = null; setBack(c, side); }
+  }
+}
+$('#msgDone').addEventListener('click', () => closeMsg(true));
+$('#msgClose').addEventListener('click', () => closeMsg(false));
+msgInput.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); closeMsg(false); } });
+table.addEventListener('click', e => {
+  const row = e.target.closest('.act[data-act]');
+  if (!row) return;
+  const owner = [S.wild, S.active].find(x => x && x.slot.contains(row));
+  if (owner && !owner.dragged) openMsg(owner, +row.dataset.act);
+});
+table.addEventListener('keydown', e => {
+  const row = e.target.closest?.('.act[data-act]');
+  if (row && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); row.click(); }
+});
+
+/* ---------- Typing: same result as the mic, entered with the keyboard ---------- */
+const composeEl = $('#compose'), composeCtx = $('#composeCtx'), composeInput = $('#composeInput');
+let C = null;
+function openCompose(c) {
+  if (C || !c || c.busy || S.locked || (S.wild && c !== S.wild)) return;
+  if (c.teaching) stopTeach(c);
+  S.locked = true;
+  const src = voiceSource(c);
+  C = { c, src };
+  const what = c.kind === 'wild'
+    ? { tag: `Editing · ${c.src.label.replace(/^Edited · /, '')}`, title: c.src.v.title, sub: c.src.v.summary }
+    : c.side === 'front'
+    ? { tag: `${c.d.source.label} · ${c.d.source.from}`, title: c.d.title, sub: c.d.summary }
+    : { tag: `Editing · ${c.d.options[c.side].short}`, title: c.d.options[c.side].title, sub: c.d.options[c.side].summary };
+  composeCtx.innerHTML = `<div class="tag">${esc(what.tag)}</div><h2 class="title">${esc(what.title)}</h2><p class="summary">${esc(what.sub)}</p>`;
+  composeInput.value = '';
+  composeInput.placeholder = c.side === 'front' && c.kind !== 'wild' ? 'What do you want to happen?' : 'What should change?';
+  // sit exactly over the card
+  const r = c.slot.getBoundingClientRect(), a = app.getBoundingClientRect();
+  Object.assign(composeEl.style, { left: `${r.left - a.left}px`, top: `${r.top - a.top}px`, width: `${r.width}px`, height: `${r.height}px` });
+  composeEl.classList.add('on');
+  app.classList.add('composing');
+  c.slot.classList.add('composing');
+  composeInput.focus({ preventScroll: true });   // inside the tap, so the phone keyboard comes up
+  syncSend();
+}
+function closeCompose() {
+  if (!C) return;
+  C.c.slot.classList.remove('composing');
+  app.classList.remove('composing');
+  composeEl.classList.remove('on');
+  composeInput.blur();
+  C = null; S.locked = false;
+}
+function syncSend() { $('#composeSend').disabled = !composeInput.value.trim(); }
+async function submitCompose() {
+  const text = composeInput.value.trim();
+  if (!C || !text) return;
+  const { c, src } = C;
+  closeCompose();
+  S.locked = true;
+  // identical to a voice note from here: drafting, then the proposal card
+  listenText.innerHTML = text.split(/\s+/).map(w => `<span class="w">${esc(w)}</span>`).join(' ');
+  listenLabel.textContent = 'Drafting';
+  listenEl.classList.add('on', 'drafting');
+  await wait(1100);
+  listenEl.classList.remove('on', 'drafting');
+  propose(c, { ...src, v: { ...src.v, transcript: text } });
+}
+composeInput.addEventListener('input', syncSend);
+composeInput.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submitCompose(); }
+  else if (e.key === 'Escape') { e.preventDefault(); closeCompose(); }
+});
+$('#composeSend').addEventListener('click', submitCompose);
+$('#composeClose').addEventListener('click', closeCompose);
+table.addEventListener('click', e => {
+  const k = e.target.closest('.kbd');
+  const owner = [S.wild, S.active].find(x => x && x.slot.contains(k));
+  if (k && owner) openCompose(owner);
+});
+// a new proposal goes on top; an edit of a proposal turns that same card over with the revision
+function propose(c, src) {
+  if (c.kind === 'wild') return reviseWild(c, src);
+  return dealWild(c, { ...src, chain: [src.v.transcript] });
+}
+// Tighten a face that doesn't fit. The decision face stops at 'dense': its summary is never clamped.
+function fitFace(face, max = 2) {
+  const body = face.querySelector('.body');
+  if (!body) return;
+  face.classList.remove('dense', 'denser');
+  if (body.scrollHeight > body.clientHeight + 1) face.classList.add('dense');
+  if (max > 1 && body.scrollHeight > body.clientHeight + 1) face.classList.add('denser');
+}
+async function reviseWild(w, src) {
+  const chain = [...(w.src.chain || [w.src.v.transcript]), src.v.transcript];
+  w.src = { ...w.src, v: { ...src.v, transcript: chain.join(' ') }, chain };
+  w.busy = true;
+  buzz(8);
+  await animate(w, { ry: 90, ms: 230, ease: 'inOut' });
+  w.front.innerHTML = wildHTML(w.d, w.src.v, w.src.label, chain);
+  fitFace(w.front);
+  setCard(w, -90);
+  await animate(w, { ry: 0, ms: 300, ease: 'out' });
+  w.busy = false; S.locked = false;
+  announce(`Revised: ${w.src.v.title}. Swipe to send, or back to discard.`);
+}
+async function dealWild(c, src) {
+  c.slot.classList.add('under');
+  const w = makeCard('wild', c.d, src);
+  fitFace(w.front);
+  S.wild = w;
+  w.slot.style.zIndex = 5;
+  $('.dismiss', w.front).addEventListener('click', () => { if (!w.busy && !S.locked) dismissWild(); });
+  setWrap(w, 0, app.clientHeight * 0.5, -4, 0.94);
+  await nextFrame();
+  buzz(10);
+  await animate(w, { ry: 0, wrap: [0, 0, 0, 1], ms: 720, ease: 'pop' });
+  w.side = 'front'; w.busy = false; S.locked = false;
+  announce(`${src.label}: ${src.v.title}. Swipe either way to send, or close to go back.`);
+}
+// ✕: throw the proposal away and return to the card underneath, exactly as it was
+// ✕ drops it; a "back" swipe slides it off that side. Either way, the card underneath is as it was.
+async function dismissWild(dir, dy = 0) {
+  const w = S.wild, c = S.active;
+  w.busy = true; S.locked = true;
+  c.slot.classList.remove('under');
+  if (dir) {
+    const sgn = dir === 'left' ? -1 : 1;
+    await animate(w, { wrap: [sgn * app.clientWidth * 1.3, dy * 1.4, sgn * 18, .96], ms: 340, ease: 'throw' });
+  } else {
+    await animate(w, { wrap: [0, app.clientHeight * 0.75, 4, .94], ms: 380, ease: 'drop' });
+  }
+  w.slot.remove();
+  S.wild = null; S.locked = false;
+  announce(c.side === 'front' ? c.d.title : `Option: ${c.d.options[c.side].title}`);
+}
+// card ✕: he'll handle it himself. Nothing is sent and the messages stay unread.
+// Open thread: hand off to the platform's own app. Read-only: nothing is marked read and the card stays put.
+// The real app uses the exact message permalink (APP-SPEC "Open thread"); the demo has none, so it opens the app.
+function openThread(c) {
+  if (!c || c.busy || c.dragging || c.side !== 'front') return;
+  const ch = CH[c.d.source.ch];
+  toast(`Opening ${ch.label}…`);
+  if (ch.app && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)) location.href = ch.app;
+}
+async function skipCard(c) {
+  if (c && c.teaching) stopTeach(c);
+  if (!c || c.busy || c.dragging || S.locked || S.wild || c.side !== 'front') return;
+  c.busy = true; S.locked = true;
+  await animate(c, { wrap: [0, app.clientHeight * 0.75, 3, .94], ms: 420, ease: 'drop' });
+  c.slot.remove();
+  toast('Left unread · you’ll handle it');
+  record('self', null);
+  await wait(250);
+  advance();
+}
+table.addEventListener('click', e => {
+  const c = S.active;
+  if (!c || !c.slot.contains(e.target)) return;
+  if (e.target.closest('.open-thread')) openThread(c);
+  else if (e.target.closest('.ta-dismiss')) skipCard(c);
+  else if (e.target.closest('.ta-remind')) openRemind(c);
+  else if (e.target.closest('.rm-back')) { if (!c.busy && !S.locked) flip(c, 'front'); }
+  else if (e.target.closest('[data-rm-day]')) remindSet(c, { day: e.target.closest('[data-rm-day]').dataset.rmDay });
+  else if (e.target.closest('[data-rm-dur]')) remindSet(c, { dur: +e.target.closest('[data-rm-dur]').dataset.rmDur });
+  else if (e.target.closest('.rm-ack')) remindSet(c, { ack: !c.later.ack });
+  else if (e.target.closest('.rm-go')) confirmRemind(c);
+  else if (e.target.closest('.rm-day')) {
+    const g = e.target.closest('.rm-day').getBoundingClientRect();
+    const m = DAY_START + ((e.clientY - g.top) / g.height) * (DAY_END - DAY_START);
+    remindSet(c, { at: Math.round(m / 5) * 5 });
+  }
+});
+
+/* =========================================================
+   Flow: deal, record, advance, finish
+   ========================================================= */
+function renderCount() {
+  const total = DECISIONS.length, done = S.results.filter(Boolean).length;
+  const at = Math.min(done + 1, total);
+  countNum.textContent = `${at}/${total}`;
+  countEl.classList.toggle('done', done === total);
+  countEl.setAttribute('aria-label', done === total ? 'All decisions done' : `Card ${at} of ${total}`);
+}
+function renderDeck() {
+  const n = DECISIONS.length - S.i - 1; // face-down cards under the active one
+  for (let k = deckSlot.children.length; k < n; k++) {
+    const el = document.createElement('div');
+    el.className = 'deck-card face pattern';
+    el.innerHTML = patternHTML(false);
+    deckSlot.appendChild(el);
+  }
+  [...deckSlot.children].forEach((el, k) => {
+    if (k >= n) { el.style.opacity = '0'; setTimeout(() => el.remove(), 400); return; }
+    const depth = n - k;
+    el.style.transform = `translateY(${depth * 4}px) scale(${1 - depth * 0.014})`;
+  });
+}
+function record(kind, chosen) {
+  S.results[S.i] = { kind, chosen, d: DECISIONS[S.i] };
+  // the count advances once the "Sent" note has faded, so the two never fight for the spot
+  setTimeout(() => { renderCount(); countEl.classList.remove('tick'); void countEl.offsetWidth; countEl.classList.add('tick'); }, kind === 'played' ? BURST_MS : 0);
+}
+async function dealNext(first) {
+  const d = DECISIONS[S.i];
+  renderDeck();
+  const c = makeCard('decision', d);
+  S.active = c;
+  bindMic(c);
+  setWrap(c, 0, 6, 0, 0.985);
+  await nextFrame();
+  buzz(6);
+  await animate(c, { ry: 0, wrap: [0, 0, 0, 1], ms: 680, ease: 'deal', lift: true });
+  c.side = 'front';
+  setBack(c, 'right');
+  c.busy = false; S.locked = false;
+  announce(`${d.title}. Swipe left for ${d.options.left.short}, right for ${d.options.right.short}.`);
+  if (first && !REDUCED) teach(c);
+}
+async function teach(c) {
+  // one gentle "this card turns" nudge on the very first card; any input cancels it
+  await wait(600);
+  if (c.busy || c.dragging || S.locked || c.side !== 'front' || !c.slot.isConnected) return;
+  c.busy = true; c.teaching = true;
+  const steps = [{ ry: 14, ms: 340, ease: 'inOut' }, { ry: -14, ms: 420, ease: 'inOut' }, { ry: 0, wrap: [0, 0, 0, 1], ms: 380, ease: 'spring' }];
+  for (const st of steps) { if (!c.teaching) return; await animate(c, st); }
+  if (c.teaching) { c.teaching = false; c.busy = false; }
+}
+function stopTeach(c) {
+  c.teaching = false;
+  c.anim?.stop();
+  setCard(c, 0); setWrap(c, 0, 0, 0, 1);
+  c.busy = false;
+}
+function advance() {
+  S.active = null; S.wild = null;
+  S.i++;
+  if (S.i >= DECISIONS.length) return finish();
+  dealNext(false);
+}
+
+function finish() {
+  app.classList.add('finished');
+  renderDeck();
+  const secs = Math.round((performance.now() - S.t0) / 1000);
+  const decided = S.results.filter(r => r.kind === 'played');
+  const msgs = S.results.filter(r => r.chosen).reduce((n, r) => n + r.chosen.actions.filter(a => a.ch !== 'calendar').reduce((m, a) => m + (a.count || 1), 0), 0);
+  const time = secs >= 60 ? `${Math.floor(secs / 60)}m ${secs % 60}s` : `${secs}s`;
+
+  const end = document.createElement('section');
+  end.className = 'end';
+  end.innerHTML = `
+    <div class="done-mark">
+      <svg viewBox="0 0 120 120" aria-hidden="true">
+        <circle class="dm-ring" cx="60" cy="60" r="52"/>
+        <path class="dm-check" d="M40 61.5 54 75 81 46"/>
+      </svg>
+    </div>
+    <h2 class="end-title">You’re done for the day</h2>
+    <div class="end-stats">
+      <div class="stat"><b>${decided.length}</b><span>decided</span></div>
+      <div class="stat"><b>${msgs}</b><span>messages sent</span></div>
+      <div class="stat"><b>${time}</b><span>total</span></div>
+    </div>
+    <div class="end-list">
+      ${S.results.map((r, i) => {
+        const d = r.d;
+        const actual = d.voice.actual ? d.voice : Object.values(d.options).find(o => o.actual);
+        const outcome = r.kind === 'self' ? 'Dismissed · left unread for you' : r.chosen.title;
+        const match = r.chosen && r.chosen.actual
+          ? `<span class="match">Matches what you did on Dec 7</span>`
+          : `<span class="match miss">On Dec 7 you chose: ${esc(actual.title)}</span>`;
+        return `<div class="end-row" style="animation-delay:${1.2 + i * 0.1}s">
+          <div><h4>${esc(d.title)}</h4><p>${esc(outcome)}</p>${match}</div>
+        </div>`;
+      }).join('')}
+    </div>
+    <button class="again" type="button">Start over</button>`;
+  table.appendChild(end);
+  $('.again', end).addEventListener('click', e => { e.currentTarget.disabled = true; end.classList.remove('on'); setTimeout(start, 350); }, { once: true });
+  requestAnimationFrame(() => end.classList.add('on'));
+  announce('You’re done for the day.');
+  setTimeout(() => {
+    const r = $('.done-mark', end).getBoundingClientRect(), a = app.getBoundingClientRect();
+    burst(r.left - a.left + r.width / 2, r.top - a.top + r.height / 2, 54, 1.6);
+    buzz([12, 60, 24]);
+  }, 1000);
+}
+
+/* ---------- Burst: gold stars + glints, ~0.5s, plays on the empty table ---------- */
+const BURST_MS = 700;   // the burst + checklist animation
+const RECAP_HOLD = 320; // a beat to take in the list before the next card
+const fx = $('#fx'), ctx = fx.getContext('2d');
+let parts = [], rings = [], flashes = [], fxRaf = null, lastT = 0;
+function sizeFx() {
+  const dpr = Math.min(devicePixelRatio || 1, 2);
+  fx.width = app.clientWidth * dpr; fx.height = app.clientHeight * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+addEventListener('resize', sizeFx);
+const GOLDS = ['#f6dc8e', '#f1cf74', '#e6bd5a', '#d9ab45', '#fff1c7'];
+function burst(x, y, n = 46, power = 1.45) {
+  if (REDUCED) return;
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const sp = power * (0.35 + Math.random() * 0.75);          // px/ms
+    const star = Math.random() < 0.7;
+    parts.push({
+      x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 0.08 * power,
+      r: star ? 5 + Math.random() * 6 : 3.5 + Math.random() * 3.5,
+      rot: Math.random() * Math.PI, vr: (Math.random() - 0.5) * 0.02,
+      life: 0, max: BURST_MS * (0.75 + Math.random() * 0.25),
+      star, color: GOLDS[(Math.random() * GOLDS.length) | 0],
+    });
+  }
+  rings.push({ x, y, max: 115 * power, t: 0, ms: BURST_MS * 0.85 });
+  flashes.push({ x, y, r: 70 * power, t: 0, ms: 220 });
+  if (!fxRaf) { lastT = performance.now(); fxRaf = requestAnimationFrame(drawFx); }
+}
+function starPath(r) {
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) { const rr = i % 2 ? r * 0.45 : r, a = (i * Math.PI) / 5 - Math.PI / 2; ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr); }
+  ctx.closePath();
+}
+function drawFx(t) {
+  const dt = Math.min(34, t - lastT); lastT = t;
+  ctx.clearRect(0, 0, fx.width, fx.height);
+  flashes = flashes.filter(f => {   // a quick bright bloom at the moment of the send
+    f.t += dt; const p = f.t / f.ms; if (p >= 1) return false;
+    const g = ctx.createRadialGradient(f.x, f.y, 0, f.x, f.y, f.r * (0.6 + 0.6 * p));
+    g.addColorStop(0, `rgba(255,244,214,${(0.75 * (1 - p)).toFixed(3)})`); g.addColorStop(1, 'rgba(255,244,214,0)');
+    ctx.globalAlpha = 1; ctx.fillStyle = g; ctx.beginPath(); ctx.arc(f.x, f.y, f.r * 1.2, 0, Math.PI * 2); ctx.fill();
+    return true;
+  });
+  rings = rings.filter(g => {
+    g.t += dt; const p = g.t / g.ms; if (p >= 1) return false;
+    ctx.globalAlpha = (1 - p) * 0.7; ctx.strokeStyle = '#f1cf74'; ctx.lineWidth = 2.5 * (1 - p) + 0.5;
+    ctx.beginPath(); ctx.arc(g.x, g.y, g.max * (1 - Math.pow(1 - p, 3)), 0, Math.PI * 2); ctx.stroke();
+    return true;
+  });
+  parts = parts.filter(p => {
+    p.life += dt; if (p.life >= p.max) return false;
+    const drag = Math.pow(0.993, dt);                          // fast out, settles quickly
+    p.vx *= drag; p.vy = p.vy * drag + 0.0006 * dt;
+    p.x += p.vx * dt; p.y += p.vy * dt; p.rot += p.vr * dt;
+    const k = p.life / p.max;
+    ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.rot);
+    ctx.globalAlpha = k < 0.12 ? k / 0.12 : 1 - Math.pow((k - 0.12) / 0.88, 2);
+    ctx.shadowBlur = 10;
+    if (p.star) {
+      ctx.fillStyle = p.color; ctx.shadowColor = 'rgba(241,207,116,.8)';
+      starPath(p.r * (1 - 0.3 * k)); ctx.fill();
+    } else {
+      const s = p.r * (0.7 + 0.5 * Math.sin(k * Math.PI));
+      ctx.fillStyle = '#fffaf0'; ctx.shadowColor = '#fff';
+      ctx.beginPath();
+      ctx.moveTo(0, -s * 2); ctx.quadraticCurveTo(0, 0, s * 2, 0); ctx.quadraticCurveTo(0, 0, 0, s * 2);
+      ctx.quadraticCurveTo(0, 0, -s * 2, 0); ctx.quadraticCurveTo(0, 0, 0, -s * 2); ctx.fill();
+    }
+    ctx.restore();
+    return true;
+  });
+  ctx.globalAlpha = 1;
+  if (parts.length || rings.length || flashes.length) fxRaf = requestAnimationFrame(drawFx);
+  else { fxRaf = null; ctx.clearRect(0, 0, fx.width, fx.height); }
+}
+
+/* ---------- Remind me: a ◆ block on his calendar, defaults from APP-SPEC "Later" ---------- */
+const WORK = [9 * 60, 18 * 60];           // working hours, Central
+const DAY_START = 8 * 60, DAY_END = 18 * 60; // what the day view shows
+const LATER_MIN = { call: 20, decision: 5, other: 10 };
+const DURS = [5, 10, 15, 30, 60];
+const partOfDay = m => (m <= 12 * 60 ? 'morning' : m <= 17 * 60 ? 'afternoon' : 'evening');
+const ackText = L => `Saw this. I’ll get back to you by ${dayName(L.day)} ${partOfDay(L.e)}.`;
+function addDays(day, n) { const d = new Date(day + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
+function dayName(day, style = 'short') {
+  const d = new Date(day + 'T12:00:00Z');
+  return style === 'long' ? d.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', timeZone: 'UTC' })
+                          : d.toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' });
+}
+const hm = m => { const h = Math.floor(m / 60) % 24; return `${h % 12 || 12}:${String(m % 60).padStart(2, '0')}`; };
+const ap = m => (Math.floor(m / 60) % 24 >= 12 ? 'PM' : 'AM');
+const range = (s, e) => `${hm(s)}${ap(s) === ap(e) ? '' : ' ' + ap(s)}–${hm(e)} ${ap(e)}`;
+const remindWhen = L => `${dayName(L.day)} ${range(L.s, L.e)} CT`;
+const busyOn = day => CALENDAR[day] || [];
+const isFree = (day, s, e) => busyOn(day).every(b => e <= b.s || s >= b.e);
+function bestSlot(day, target, dur, deadline) {
+  let best = null;
+  for (let st = WORK[0]; st + dur <= WORK[1]; st += 5) {
+    const en = st + dur;
+    if (!isFree(day, st, en)) continue;
+    if (deadline && (day > deadline.day || (day === deadline.day && en > deadline.m))) continue;
+    const edge = busyOn(day).find(b => b.e === st || b.s === en);
+    const score = Math.abs(st - target) - (edge ? 60 : 0);   // close to the target, prefer the edges of meetings
+    if (!best || score < best.score) best = { s: st, e: en, score, edge };
+  }
+  return best;
+}
+function placeLater(L) {
+  for (let k = 0; k < 4; k++) {                       // that day, else the next free working day
+    const day = addDays(L.day, k);
+    const slot = bestSlot(day, k ? WORK[0] : L.target, L.dur, L.deadline);
+    if (slot) return Object.assign(L, { day, s: slot.s, e: slot.e, edge: slot.edge });
+  }
+  return L;
+}
+function defaultLater(d) {
+  const spec = d.later, dur = LATER_MIN[spec.kind] ?? 10;
+  let day = addDays(spec.arrived.day, 1), target = spec.arrived.m;          // default: 1 day later
+  if (spec.deadline && spec.deadline.day < day) { day = spec.deadline.day; target = spec.deadline.m - dur; } // a sooner deadline wins
+  return placeLater({ day, target: clamp(target, WORK[0], WORK[1] - dur), dur, deadline: spec.deadline, ack: false, why: '1 day later' });
+}
+function remindHTML(c) {
+  const d = c.d, L = c.later, ack = d.later.ack;
+  const days = [0, 1, 2, 3].map(k => addDays(addDays(d.later.arrived.day, 1), k));
+  const hours = []; for (let h = DAY_START; h <= DAY_END; h += 60) hours.push(h);
+  const pct = m => ((m - DAY_START) / (DAY_END - DAY_START)) * 100;
+  const blocks = busyOn(L.day).filter(b => b.e > DAY_START && b.s < DAY_END).map(b => {
+    const st = Math.max(b.s, DAY_START), en = Math.min(b.e, DAY_END);
+    return `<div class="rm-busy" style="top:${pct(st)}%;height:${pct(en) - pct(st)}%"><span>${esc(b.t)}</span></div>`;
+  }).join('');
+  const why = L.edge ? `${L.why} · ${L.edge.e === L.s ? 'right after' : 'right before'} ${esc(L.edge.t)}` : `${L.why} · open time`;
+  const firstName = ack.who.split(' ')[0];
+  return `<div class="body">
+      <div class="rm-head"><button class="rm-back" type="button" aria-label="Back to the decision">‹ Back</button><span class="tag">${BELL_SVG}Remind me</span></div>
+      <h2 class="title rm-title">◆ Decide: ${esc(d.title)}</h2>
+      <div class="rm-when">${dayName(L.day, 'long')} · ${range(L.s, L.e)} <small>CT</small></div>
+      <div class="rm-why">${why}</div>
+      <div class="rm-chips" role="group" aria-label="Day">${days.map(x => `<button type="button" class="chip-btn ${x === L.day ? 'on' : ''}" data-rm-day="${x}">${dayName(x)} ${+x.slice(8)}</button>`).join('')}</div>
+      <div class="rm-chips" role="group" aria-label="Length">${DURS.map(n => `<button type="button" class="chip-btn ${n === L.dur ? 'on' : ''}" data-rm-dur="${n}">${n < 60 ? n + ' min' : '1 hr'}</button>`).join('')}</div>
+      <div class="rm-day" aria-label="${dayName(L.day, 'long')}: tap to move the block">
+        ${hours.map(h => `<div class="rm-hour" style="top:${pct(h)}%"><span>${(h / 60) % 12 || 12}${h === DAY_START ? ' AM' : h === 12 * 60 ? ' PM' : ''}</span></div>`).join('')}
+        ${blocks}
+        <div class="rm-block" style="top:${pct(L.s)}%;height:${Math.max(pct(L.e) - pct(L.s), 2.4)}%"><span>◆ ${range(L.s, L.e)}</span></div>
+      </div>
+      <button type="button" class="rm-ack ${L.ack ? 'on' : ''}" aria-pressed="${L.ack}">
+        <span class="rm-box"></span><span>Let ${esc(firstName)} know: <em>“${esc(ackText(L))}”</em></span>
+      </button>
+      <button type="button" class="rm-go">Remind me ${dayName(L.day)} ${hm(L.s)} ${ap(L.s)}</button>
+    </div>`;
+}
+function rerenderRemind(c) {
+  c.back.innerHTML = remindHTML(c);
+  fitFace(c.back);
+}
+function openRemind(c) {
+  if (c && c.teaching) stopTeach(c);
+  if (!c || c.busy || c.dragging || S.locked || S.wild || c.side !== 'front') return;
+  c.later = c.later || defaultLater(c.d);
+  c.backSide = null;
+  setBack(c, 'remind');
+  flip(c, 'remind');
+}
+function remindSet(c, ch) {
+  if (c.side !== 'remind' || c.busy) return;
+  const L = c.later;
+  if (ch.ack !== undefined) L.ack = ch.ack;
+  if (ch.dur) { L.dur = ch.dur; L.target = L.s; placeLater(L); }
+  if (ch.day) { L.day = ch.day; L.why = 'your pick'; placeLater(L); }
+  if (ch.at !== undefined) {
+    L.why = 'your pick';
+    if (isFree(L.day, ch.at, ch.at + L.dur) && ch.at >= DAY_START && ch.at + L.dur <= DAY_END) Object.assign(L, { s: ch.at, e: ch.at + L.dur, edge: null, target: ch.at });
+    else { L.target = ch.at; placeLater(L); }
+  }
+  rerenderRemind(c);
+}
+async function confirmRemind(c) {
+  if (!c || c.side !== 'remind' || c.busy || S.locked) return;
+  const d = c.d, L = c.later, ack = d.later.ack;
+  c.busy = true; S.locked = true;
+  const actions = [{ ch: 'calendar', who: 'You', what: `${dayName(L.day, 'long')}, ${range(L.s, L.e)} · ◆ Decide: ${d.title}` }];
+  if (L.ack) actions.push({ ch: ack.ch, who: ack.who, what: ackText(L) });
+  buzz([10, 40, 16]);
+  // the card lifts off the table toward the top, as if filed away
+  await animate(c, { wrap: [0, -app.clientHeight * 0.9, 0, 0.9], ms: 380, ease: 'throw' });
+  c.slot.remove();
+  const chosen = { title: `Reminder: ${dayName(L.day)} ${hm(L.s)} ${ap(L.s)}`, actions, later: true };
+  record('later', chosen);
+  await recap(chosen);
+  advance();
+}
+
+/* ---------- Recap: what just happened, each action checked off over the burst ---------- */
+const recapEl = $('#recap');
+const CHECK_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10.5"/><path d="M7.2 12.4l3.2 3.2 6.4-6.8"/></svg>';
+function recapRow(a, i) {
+  const isYou = a.who === 'You';
+  const who = isYou ? 'Your calendar' : a.who;
+  const via = a.ch === 'calendar' ? 'updated' : `${CH[a.ch].label}${a.count ? ` · ${a.count} messages` : ''}`;
+  return `<li style="--i:${i}">
+      <span class="rc-check">${CHECK_SVG}</span>
+      <span class="rc-text"><b>${esc(who)}</b> <span class="rc-via">${badge(a.ch)}${via}</span><span class="rc-what">${esc(a.msg != null ? a.msg.replace(/\s+/g, ' ') : a.what)}</span></span>
+    </li>`;
+}
+async function recap(chosen) {
+  const acts = chosen.actions;
+  recapEl.innerHTML = `<ul>${acts.map(recapRow).join('')}</ul>`;
+  const r = deckSlot.getBoundingClientRect(), a = app.getBoundingClientRect();
+  recapEl.classList.remove('out'); void recapEl.offsetWidth; recapEl.classList.add('on');
+  announce('Done: ' + acts.map(x => `${x.who === 'You' ? 'your calendar' : x.who}, ${x.what}`).join('; '));
+  burst(r.left - a.left + r.width / 2, r.top - a.top + r.height * 0.45);
+  // a light haptic tick as each check lands
+  const ticks = []; acts.forEach((_, i) => { ticks.push(8); if (i < acts.length - 1) ticks.push(110); });
+  setTimeout(() => buzz(ticks), 260);
+  if (REDUCED) { await wait(900); recapEl.classList.remove('on'); return; }
+  await wait(BURST_MS + RECAP_HOLD);
+  recapEl.classList.add('out');
+  await wait(180);
+  recapEl.classList.remove('on', 'out');
+}
+
+let toastT = null;
+function toast(msg) {
+  const el = $('#toast');
+  el.textContent = msg; el.classList.add('on');
+  clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('on'), 1900);
+}
+
+/* =========================================================
+   Boot
+   ========================================================= */
+const PRISTINE = JSON.stringify(DECISIONS);
+function start() {
+  DECISIONS.splice(0, DECISIONS.length, ...JSON.parse(PRISTINE));
+  table.querySelectorAll('.slot:not(.deck-slot), .end').forEach(el => el.remove());
+  app.classList.remove('finished');
+  deckSlot.innerHTML = '';
+  S = { i: 0, results: [], active: null, wild: null, locked: true, t0: performance.now() };
+  renderCount();
+  sizeFx();
+  dealNext(true);
+}
+document.addEventListener('gesturestart', e => e.preventDefault());
+start();
