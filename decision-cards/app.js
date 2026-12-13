@@ -576,7 +576,7 @@ async function play(c, dir, dx = 0, dy = 0, vx = 0) {
     ms, ease: 'throw',
   });
   c.slot.remove();
-  if (c.tut) { tutHint(null); await recap(chosen); return c.tut.done(); }
+  if (c.tut) { tutHint(null); await recap(chosen, 'Don’t worry — nothing is sent this time!'); return c.tut.done(); }
   if (c.kind === 'wild' && S.active) { const under = S.active.slot; under.classList.add('gone'); setTimeout(() => under.remove(), 450); }
   record('played', chosen);
   showUndo(res.decision_id, S.i);
@@ -1592,12 +1592,12 @@ function recapRow(a, i) {
       <span class="rc-text"><b>${esc(who)}</b> <span class="rc-via">${badge(a.ch)}${via}</span><span class="rc-what">${esc(a.msg != null ? a.msg.replace(/\s+/g, ' ') : a.what)}</span></span>
     </li>`;
 }
-async function recap(chosen) {
+async function recap(chosen, note = '') {
   const acts = chosen.actions;
-  recapEl.innerHTML = `<ul>${acts.map(recapRow).join('')}</ul>`;
+  recapEl.innerHTML = `<div><ul>${acts.map(recapRow).join('')}</ul>${note ? `<p class="recap-note" style="--i:${acts.length}">${note}</p>` : ''}</div>`;
   const r = deckSlot.getBoundingClientRect(), a = app.getBoundingClientRect();
   recapEl.classList.remove('out'); void recapEl.offsetWidth; recapEl.classList.add('on');
-  announce('Done: ' + acts.map(x => `${x.who === 'You' ? 'your calendar' : x.who}, ${x.what}`).join('; '));
+  announce('Done: ' + acts.map(x => `${x.who === 'You' ? 'your calendar' : x.who}, ${x.what}`).join('; ') + (note ? '. ' + note : ''));
   burst(r.left - a.left + r.width / 2, r.top - a.top + r.height * 0.45);
   // a light haptic tick as each check lands
   const ticks = []; acts.forEach((_, i) => { ticks.push(8); if (i < acts.length - 1) ticks.push(200); });
@@ -1653,10 +1653,11 @@ function tutHint(text, dir, n = 0) {
 function tutStep(c) {
   const first = c.tut.n == null;
   if (c.side === 'right') c.tut.seenRight = true;
-  const [n, text, dir] = c.side === 'right' ? [1, 'That’s <b>accept</b>. Swipe left to go back.', 'left']
-    : c.side === 'left' ? [3, 'That’s <b>decline</b>. Swipe left again to send it.', 'left']
-    : c.tut.seenRight ? [2, 'Now swipe <b>left</b> to decline.', 'left']
-    : [0, 'Swipe <b>right</b> to accept.', 'right'];
+  // swiping only turns the card to an option to review; sending is the second swipe the same way
+  const [n, text, dir] = c.side === 'right' ? [1, 'This is the <b>accept</b> option. Nothing is sent yet. Swipe left to go back.', 'left']
+    : c.side === 'left' ? [3, 'This is the <b>decline</b> option. Swipe left again to send it.', 'left']
+    : c.tut.seenRight ? [2, 'Now swipe <b>left</b> to see the decline option.', 'left']
+    : [0, 'Swipe <b>right</b> to see the accept option.', 'right'];
   c.tut.n = n; c.tut.dir = dir;
   if (!first) {
     const r = c.wrap.getBoundingClientRect(), a = app.getBoundingClientRect();
@@ -1685,33 +1686,18 @@ function tutNudge() {
   pill?.classList.remove('nudge'); void pill?.offsetWidth; pill?.classList.add('nudge');
   buzz([8, 40, 8]);
 }
-function tutScreen(html, button) {
+// a full screen whose items fade in one at a time, then its button. A tap shows the rest at once.
+function tutFade(items, button, label, cls = '') {
   const el = document.createElement('section');
-  el.className = 'setup tut-screen in';
+  el.className = `tut-intro ${cls}`;
   el.setAttribute('role', 'dialog');
-  el.innerHTML = `<div class="setup-body">${html}</div><button class="setup-primary" type="button">${button}</button>`;
-  app.appendChild(el);
-  const b = $('.setup-primary', el);
-  b.focus();
-  return new Promise(resolve => b.addEventListener('click', () => {
-    el.classList.add('out'); setTimeout(() => el.remove(), 260); resolve();
-  }, { once: true }));
-}
-// the opening: big centered lines that fade in one at a time, then Start. A tap shows the rest at once.
-function tutIntro() {
-  const lines = ['Welcome to Verdict!', 'Each card is a decision waiting on you.',
-    'Your <em>verdict</em> is sent instantly to the right people.'];
-  const el = document.createElement('section');
-  el.className = 'tut-intro';
-  el.setAttribute('role', 'dialog');
-  el.setAttribute('aria-label', 'Welcome to Verdict');
-  el.innerHTML = `<div class="ti-lines">${lines.map((t, i) => i ? `<p class="ti-line" style="--d:${0.5 + i * 1.5}s">${t}</p>`
-    : `<h1 class="ti-line" style="--d:.3s">${t}</h1>`).join('')}</div>
-    <button class="setup-primary ti-go" type="button" style="--d:${0.5 + lines.length * 1.5}s">Start</button>`;
+  el.setAttribute('aria-label', label);
+  el.innerHTML = `<div class="ti-lines">${items.map((t, i) => t.replace('%d', `style="--d:${i ? 0.5 + i * 1.5 : 0.3}s"`)).join('')}</div>
+    <button class="setup-primary ti-go" type="button" style="--d:${0.5 + items.length * 1.5}s">${button}</button>`;
   app.appendChild(el);
   el.addEventListener('pointerdown', e => { if (!e.target.closest('button')) el.classList.add('all'); });
   const b = $('.ti-go', el);
-  let ready = REDUCED;   // Start works once it has faded in; a tap before that just shows everything
+  let ready = REDUCED;   // the button works once it has faded in; a tap before that just shows everything
   b.addEventListener('animationend', () => { ready = true; b.focus(); }, { once: true });
   return new Promise(resolve => b.addEventListener('click', function go() {
     if (!ready) { el.classList.add('all'); return; }
@@ -1719,8 +1705,17 @@ function tutIntro() {
     el.classList.add('out'); setTimeout(() => el.remove(), 500); resolve();
   }));
 }
+// the opening: big centered lines, then Start
+const tutIntro = () => tutFade(['<h1 class="ti-line" %d>Welcome to Verdict!</h1>',
+  '<p class="ti-line" %d>Each card is a decision waiting on you.</p>',
+  '<p class="ti-line" %d>Your <em>verdict</em> is sent instantly to the right people.</p>'], 'Start', 'Welcome to Verdict');
+// the close: the three buttons under every card, one at a time, then Continue
+const tutOutro = () => tutFade([[MIC_SVG, 'Hold the <b>mic</b> to say what you want instead.'],
+  [KBD_SVG, 'Tap the <b>keyboard</b> to type it instead.'],
+  [ASK_SVG, 'Tap the <b>?</b> to ask about a card before you decide.']]
+  .map(([svg, t]) => `<div class="ti-line ti-icon" %d><span>${svg}</span><p>${t}</p></div>`), 'Continue', 'More ways to answer', 'tut-outro');
 let tutoring = false;
-window.runTutorial = async function runTutorial({ setup = false } = {}) {
+window.runTutorial = async function runTutorial() {
   if (tutoring) return;
   tutoring = true;
   const seen = S ? S.seen : new Set();
@@ -1760,15 +1755,12 @@ window.runTutorial = async function runTutorial({ setup = false } = {}) {
     tutStep(c);
     if (await Promise.race([skipped, finished]) === 'skip') return;
     bar.remove();
-    await Promise.race([skipped, tutScreen(`
-      <h1>That’s it</h1>
-      <p class="setup-lede">Right to accept, left to decline. Swipe the same way again to send, or the other way to go back. You get a few seconds to undo.</p>
-      <p class="setup-lede">${setup ? 'Your first cards are being prepared from your recent messages.' : 'Nothing was sent: this was the tutorial.'}</p>`, setup ? 'Continue' : 'Go to my cards')]);
+    await Promise.race([skipped, tutOutro()]);
   } finally {
     app.removeEventListener('pointerdown', down); removeEventListener('pointerup', up); removeEventListener('pointercancel', up);
     bar.remove(); coachEl.remove(); coachEl = null;
     table.querySelectorAll('.slot:not(.deck-slot)').forEach(el => el.remove());
-    app.querySelectorAll('.tut-screen, .tut-intro').forEach(el => el.remove());
+    app.querySelectorAll('.tut-intro').forEach(el => el.remove());
     app.classList.remove('in-tutorial');
     S = { ...S, tutorial: false, active: null, locked: true };
     tutoring = false;

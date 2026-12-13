@@ -99,7 +99,7 @@ a.conn:active { opacity: .8; }
 /* the instruction: glass, springs in, then floats */
 .coach-pill {
   position: absolute; left: 50%; bottom: max(112px, calc(env(safe-area-inset-bottom) + 96px));
-  display: grid; justify-items: center; gap: 9px; width: max-content; max-width: calc(100% - 56px);
+  display: grid; justify-items: center; gap: 9px; width: max-content; max-width: min(330px, calc(100% - 56px));
   padding: 13px 20px 15px; border-radius: 22px;
   background: linear-gradient(180deg, rgba(36,39,48,.82), rgba(18,20,25,.86));
   -webkit-backdrop-filter: blur(16px) saturate(1.5); backdrop-filter: blur(16px) saturate(1.5);
@@ -206,6 +206,16 @@ a.conn:active { opacity: .8; }
   animation: tiGo .8s var(--ease-out) var(--d) forwards;
 }
 .tut-intro.all .ti-line, .tut-intro.all .ti-go { animation-delay: 0s; animation-duration: .35s; }
+/* the close (tutOutro): the card's three buttons, each with a line on what it does */
+.tut-outro .ti-lines { gap: 34px; text-align: left; }
+.ti-icon { display: grid; grid-template-columns: 56px 1fr; gap: 18px; align-items: center; }
+.ti-icon span {
+  width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center;
+  border: 1px solid rgba(239,213,143,.38); background: rgba(239,213,143,.07); color: var(--gold-hi);
+}
+.ti-icon svg { width: 26px; height: 26px; }
+.ti-icon p { margin: 0; font: 500 20px/1.32 var(--sans); letter-spacing: -.01em; color: rgba(251,247,238,.78); }
+.ti-icon b { color: var(--ivory); font-weight: 650; }
 @keyframes tiIn {
   from { opacity: 0; transform: translateY(18px); filter: blur(10px); }
   to { opacity: 1; transform: none; filter: blur(0); }

@@ -435,12 +435,18 @@ button { font: inherit; color: inherit; }
 .recap { --k: 1.8; }   /* slows the whole completion animation; keep BURST_MS in app.js in step */
 .recap.on { opacity: 1; }
 .recap.out { opacity: 0; transform: translateY(-6px); transition: opacity .18s, transform .18s; }
+.recap > div { width: 100%; max-width: 360px; }
 .recap ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 16px; width: 100%; max-width: 360px; }
 .recap li {
   display: grid; grid-template-columns: 30px 1fr; gap: 14px; align-items: start;
   opacity: 0; transform: translateY(10px) scale(.98);
   animation: rcIn calc(.32s * var(--k)) cubic-bezier(.2,.8,.2,1) forwards;
   animation-delay: calc((var(--i) * 110ms + 60ms) * var(--k));
+}
+.recap-note {
+  margin: 26px 0 0; text-align: center; font: 600 16px/1.35 var(--sans); color: var(--gold-hi);
+  opacity: 0; animation: rcIn calc(.32s * var(--k)) cubic-bezier(.2,.8,.2,1) forwards;
+  animation-delay: calc((var(--i) * 110ms + 260ms) * var(--k));
 }
 @keyframes rcIn { to { opacity: 1; transform: none; } }
 .rc-check svg { width: 30px; height: 30px; display: block; fill: none; stroke-linecap: round; stroke-linejoin: round; }
@@ -457,7 +463,7 @@ button { font: inherit; color: inherit; }
 .rc-via .badge .in { font-size: 8.5px; }
 .rc-what { display: block; margin-top: 2px; font-size: 13.5px; color: rgba(251,247,238,.75); }
 @media (prefers-reduced-motion: reduce) {
-  .recap li, .rc-check circle, .rc-check path { animation-duration: .01s; animation-delay: 0s; }
+  .recap li, .recap-note, .rc-check circle, .rc-check path { animation-duration: .01s; animation-delay: 0s; }
 }
 
 /* proposal card: ✕ goes back, "handle it myself" takes it off the list */
