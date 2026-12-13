@@ -9,6 +9,12 @@ For each conversation with unhandled messages, in time order:
   card (re-framed, or withdrawn if nothing is left for Chris), is absorbed by a Later, dismissed, decided or withdrawn
   card, or is framed as a new card.
 
+Just in time (`jit=N`, what the server runs): batching, Chris's own replies and the free prefilter happen every tick,
+but the model (route and frame) is called only while fewer than N cards are open, oldest closed batch first, at most
+one batch per tick so the engine lock is released between calls. Batches wait, unframed, until the deck needs them.
+A waiting batch that Chris answers himself is dropped without a model call, and one older than 7 days is dropped as
+stale. `jit=None` frames every batch as soon as it closes (the eval's behaviour, and what the tests use).
+
 Times inside the pipeline are message times, not the wall clock, so a simulation that jumps ahead by hours produces
 the same cards as one that plays in real time.
 """
@@ -109,9 +115,11 @@ def eligible(db, batch: list[dict], cands: list[dict]) -> bool:
 
 
 class Pipeline:
-    def __init__(self, db, conn, llm, push, frame_model: str = 'sonnet', route_model: str = 'haiku'):
+    def __init__(self, db, conn, llm, push, frame_model: str = 'sonnet', route_model: str = 'haiku',
+                 jit: int | None = None):
         self.db, self.conn, self.llm, self.push = db, conn, llm, push
         self.frame_model, self.route_model = frame_model, route_model
+        self.jit = jit
 
     # ---- framing -----------------------------------------------------------------------------------------------------
     def _frame(self, msgs, existing=None) -> dict:
@@ -161,6 +169,8 @@ class Pipeline:
     # ---- per conversation --------------------------------------------------------------------------------------------
     def process(self, now: D.datetime) -> list[dict]:
         """Process every conversation with unhandled messages. Returns a log of what happened."""
+        if self.jit:
+            return self.process_jit(now)
         log = []
         convs = [r['conv_id'] for r in self.db.all('SELECT DISTINCT conv_id FROM messages WHERE handled=0')]
         for conv_id in convs:
@@ -195,18 +205,82 @@ class Pipeline:
             i = j
         return log
 
+    # ---- just in time ------------------------------------------------------------------------------------------------
+    def _mark(self, batch: list[dict]):
+        for b in batch:
+            self.db.x('UPDATE messages SET handled=1 WHERE id=?', (b['id'],))
+
+    def _closed_batches(self, conv_id: str, now: D.datetime, log: list) -> list[list[dict]]:
+        """Walk a conversation's unhandled messages; return its closed inbound batches, oldest first. Chris's own
+        replies are handled here: they decide open cards, and drop the waiting batches before them unframed."""
+        pending = self.db.all('SELECT * FROM messages WHERE conv_id=? AND handled=0 ORDER BY ts, id', (conv_id,))
+        out, i = [], 0
+        while i < len(pending):
+            m = pending[i]
+            if m['is_chris']:
+                if not m['app_sent']:
+                    for b in out:
+                        self._mark(b)
+                        log.append({'conv': conv_id, 'batch': [x['id'] for x in b], 'ts': b[-1]['ts'],
+                                    'action': 'answered_unframed', 'by': m['id']})
+                    out = []
+                    n = self.db.x("UPDATE cards SET state='decided', decided_by=?, closed_ts=?, updated_ts=? "
+                                  "WHERE conv_id=? AND state='open'", (m['id'], m['ts'], m['ts'], conv_id)).rowcount
+                    if n:
+                        log.append({'action': 'decided_outside', 'conv': conv_id, 'by': m['id'], 'n': n})
+                self._mark([m])
+                i += 1
+                continue
+            batch, j = [m], i + 1
+            while j < len(pending) and not pending[j]['is_chris'] and \
+                    (parse(pending[j]['ts']) - parse(batch[-1]['ts'])).total_seconds() <= BATCH_S:
+                batch.append(pending[j]); j += 1
+            if j == len(pending) and (now - parse(batch[-1]['ts'])).total_seconds() < BATCH_S:
+                break  # the batch may still grow
+            out.append(batch)
+            i = j
+        return out
+
+    def process_jit(self, now: D.datetime) -> list[dict]:
+        log, ready = [], []
+        for conv_id in [r['conv_id'] for r in self.db.all('SELECT DISTINCT conv_id FROM messages WHERE handled=0')]:
+            ready += [(b[-1]['ts'], conv_id, b) for b in self._closed_batches(conv_id, now, log)]
+        ready.sort(key=lambda x: (x[0], x[1]))
+        stale = iso(now - D.timedelta(days=WINDOW_D))
+        waiting = set()   # conversations with an earlier batch still waiting: keep their order
+        used = False
+        for at, conv_id, batch in ready:
+            if conv_id in waiting:
+                continue
+            if at < stale:
+                self._mark(batch)
+                log.append({'conv': conv_id, 'batch': [b['id'] for b in batch], 'ts': at, 'action': 'stale'})
+                continue
+            if eligible(self.db, batch, self._cands(conv_id, at)):   # needs the model
+                n_open = self.db.one("SELECT COUNT(*) n FROM cards WHERE state='open'")['n']
+                if used or n_open >= self.jit:
+                    waiting.add(conv_id)
+                    continue
+                used = True
+            log.append(self.handle_batch(conv_id, batch))
+            self._mark(batch)
+        return log
+
+    def _cands(self, conv_id: str, at: str) -> list[dict]:
+        """The conversation's cards from the last min(7 days, time since install); install day starts at local
+        midnight, since first install frames today's backlog (APP-SPEC "First install")."""
+        install_day = local_midnight(parse(self.db.get('install_ts', at)))
+        lower = max(parse(at) - D.timedelta(days=WINDOW_D), install_day)
+        return [dict(c, content=json.loads(c['content'])) for c in self.db.all(
+            "SELECT * FROM cards WHERE conv_id=? AND opened_ts>=? AND state!='expired' ORDER BY opened_ts",
+            (conv_id, iso(lower)))]
+
     def handle_batch(self, conv_id: str, batch: list[dict]) -> dict:
         db = self.db
         at = batch[-1]['ts']
         at_dt = parse(at)
         entry = {'conv': conv_id, 'batch': [b['id'] for b in batch], 'ts': at}
-        # min(7 days, time since install); install day starts at local midnight, since first install frames today's
-        # backlog (APP-SPEC "First install")
-        install_day = local_midnight(parse(db.get('install_ts', at)))
-        lower = max(at_dt - D.timedelta(days=WINDOW_D), install_day)
-        cands = [dict(c, content=json.loads(c['content'])) for c in db.all(
-            "SELECT * FROM cards WHERE conv_id=? AND opened_ts>=? AND state!='expired' ORDER BY opened_ts",
-            (conv_id, iso(lower)))]
+        cands = self._cands(conv_id, at)
         if not eligible(db, batch, cands):
             return dict(entry, action='prefilter')
         before = db.all('SELECT * FROM messages WHERE conv_id=? AND ts<? ORDER BY ts', (conv_id, batch[0]['ts']))

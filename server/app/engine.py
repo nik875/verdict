@@ -28,9 +28,9 @@ PURGE_D = 8
 
 
 class Engine:
-    def __init__(self, db, conn, llm, push, clock, sim: bool = False):
+    def __init__(self, db, conn, llm, push, clock, sim: bool = False, jit: int | None = None):
         self.db, self.conn, self.llm, self.push, self.clock, self.sim = db, conn, llm, push, clock, sim
-        self.pipeline = Pipeline(db, conn, llm, push)
+        self.pipeline = Pipeline(db, conn, llm, push, jit=jit)
         self.actions = Actions(db, conn, llm, push, clock)
         self.lock = threading.RLock()
 
@@ -92,7 +92,7 @@ class SimApp:
     """Everything, wired to the historical stubs."""
 
     def __init__(self, start: D.datetime, db_path: str = ':memory:', speed: float = 1.0, paused: bool = True,
-                 llm=None, push_sender=None, install: bool = True):
+                 llm=None, push_sender=None, install: bool = True, jit: int | None = None):
         from .stubs.google_stub import GoogleStub
         from .stubs.llm_stub import StubLLM
         from .stubs.slack_stub import SlackStub
@@ -103,7 +103,7 @@ class SimApp:
         self.conn = Connectors(self.slack, self.google)
         self.llm = llm or StubLLM()
         self.push = Push(self.db, push_sender or RecordingSender(), self.clock)
-        self.engine = Engine(self.db, self.conn, self.llm, self.push, self.clock, sim=True)
+        self.engine = Engine(self.db, self.conn, self.llm, self.push, self.clock, sim=True, jit=jit)
         self.actions = self.engine.actions
         if install:
             self.engine.install()

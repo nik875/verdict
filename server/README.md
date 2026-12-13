@@ -37,6 +37,8 @@ Environment variables:
 - `SIM_START`: ISO start time of the simulated clock. Defaults to Thu Dec 10 2026, 08:00 Central.
 - `SIM_SPEED`: how fast the clock runs (1 = real time).
 - `SIM_PAUSED=1`: the clock moves only through `POST /api/sim`.
+- `JIT_BUFFER` (default 3): cards are framed just in time. The model runs only while fewer than this many cards are
+  open, oldest batch first, one batch per tick; the rest wait unframed. `0` frames every batch as it closes.
 - `PUSH=off`: no Web Push. Otherwise VAPID keys are created in `data/vapid`.
 - `SLACK_SIGNING_SECRET`: checks signatures on `/slack/events`.
 - `LLM=claude`: frame, route and voice go to the real model through `claude -p` (`app/claude_cli.py`), the same call

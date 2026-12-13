@@ -80,21 +80,26 @@ def create_app(sim: SimApp | None = None, ticker: bool = True, signing_secret: s
                 sender = WebPushSender(str(DATA_DIR / 'vapid'))
             from .claude_cli import from_env
             state['sim'] = SimApp(start, speed=float(os.environ.get('SIM_SPEED', '1')),
-                                  paused=os.environ.get('SIM_PAUSED') == '1', push_sender=sender, llm=from_env())
+                                  paused=os.environ.get('SIM_PAUSED') == '1', push_sender=sender, llm=from_env(),
+                                  jit=int(os.environ.get('JIT_BUFFER', '3')) or None)
         return state['sim']
 
     def loop():
-        while not state['stop'].wait(TICK_S):
+        while True:
             try:
                 S().engine.tick()
             except Exception as e:   # noqa: BLE001 - keep ticking; the error is visible in the server log
                 print('tick failed:', repr(e), flush=True)
+            if state['stop'].wait(TICK_S):
+                return
 
     @asynccontextmanager
     async def lifespan(_):
-        S().engine.tick()
-        t = threading.Thread(target=loop, daemon=True) if ticker else None
-        if t: t.start()
+        S()   # build and install now; with the ticker, the first tick (and any model call) runs off the startup path
+        if ticker:
+            threading.Thread(target=loop, daemon=True).start()
+        else:
+            S().engine.tick()
         yield
         state['stop'].set()
 
