@@ -2,7 +2,7 @@
 
 - **dev** (`python -m app --dev`, or `DEV=1`): the simulation. Historical stubs, the stub model (or LLM=claude), a
   simulated clock, the simulation controls, and the phone frame on a desktop browser. No sign-in and no setup screens.
-  Env: SIM_START (ISO, default Thu Dec 10 08:00 CT). The clock is paused: only the simulation panel moves it.
+  Env: SIM_START (ISO, default Tue Nov 3 08:00 CT). The clock is paused: only the simulation panel moves it.
 - **live** (the default; production): real Slack and Google through the accounts Chris connects, the real clock, a
   SQLite file, the sign-in page (app/auth.py: AUTH_USERS_FILE and SESSION_SECRET, or every request gets 503) and the
   setup sequence on first sign-in (app/live/routes.py). The page is the plain full-screen PWA; there is no /api/sim.

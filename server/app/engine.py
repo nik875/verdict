@@ -132,4 +132,6 @@ class SimApp:
 
 
 def sim_start_default() -> D.datetime:
-    return parse('2026-12-10T14:00:00.000Z')   # 08:00 Central, Thursday Dec 10
+    # 08:00 Central, Tuesday Nov 3: the most varied stretch in the data (Chris answers in ~16 conversations over the
+    # next three days, none above a tenth of the traffic). Dec 10-12 has email but is thin and mostly the PR agency.
+    return parse('2026-11-03T14:00:00.000Z')

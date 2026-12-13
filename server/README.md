@@ -64,7 +64,7 @@ Environment variables:
 
 Dev mode (the simulation):
 
-- `SIM_START`: ISO start time of the simulated clock. Defaults to Thu Dec 10 2026, 08:00 Central.
+- `SIM_START`: ISO start time of the simulated clock. Defaults to Tue Nov 3 2026, 08:00 Central (Slack only; email exists only from Dec 10).
   The clock is always paused: it moves only when the simulation panel steps it (`/api/sim/*`), so the model runs only
   for what you step into.
   After every change the server works out the next event in the background (a copy of the state, stepped ahead), so
