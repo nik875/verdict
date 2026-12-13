@@ -4,7 +4,8 @@
 
      welcome        Connect Google, Connect Slack (then "Connect another workspace"), Continue
      install        how to Add to Home Screen from Safari, Continue (skipped inside the installed app)
-     tutorial       a sample card that teaches the swipes (app.js runTutorial); nothing is sent. The server is already
+     tutorial       once, right after the first Continue on welcome (not on a later launch): a sample card that
+                    teaches the swipes (app.js runTutorial); nothing is sent. The server is already
                     backfilling what was just connected, so the first real cards are being framed meanwhile
      notifications  one button for the iOS permission prompt (only in the installed app: Safari on iOS has no push)
 
@@ -32,7 +33,6 @@
 
   function screenFor(st) {
     if (!st.steps.welcome) return 'welcome';
-    if (!st.steps.tutorial && window.runTutorial) return 'tutorial';
     if (!st.steps.install && !standalone()) return 'install';
     if (!st.steps.notifications && standalone() && pushable() && Notification.permission !== 'denied') return 'notifications';
     return null;
@@ -171,7 +171,7 @@
           return resolve();
         }
         if (s !== shown) { el.classList.remove('in'); void el.offsetWidth; el.classList.add('in'); shown = s; }
-        ({ welcome, tutorial, install, notifications })[s]();
+        ({ welcome, install, notifications })[s]();
       }
 
       function welcome() {
@@ -192,7 +192,14 @@
             <p class="setup-error" role="alert" ${error ? '' : 'hidden'}>${esc(error)}</p>
           </div>
           <button class="setup-primary" type="button">Continue</button>`;
-        el.querySelector('.setup-primary').onclick = () => { error = null; done('welcome'); };
+        // the tutorial plays once, straight from here on first signup; it never comes back on its own after that
+        el.querySelector('.setup-primary').onclick = async () => {
+          error = null;
+          const first = !st.steps.tutorial && window.runTutorial;
+          if (!first) return done('welcome');
+          try { st = await call('/api/setup', { step: 'welcome' }); } catch (_) { st.steps.welcome = true; }
+          tutorial();
+        };
         // an approval finished in another browser still shows up here
         poll = setInterval(async () => {
           try {
@@ -205,6 +212,7 @@
 
       // the sample card, on the deck itself; meanwhile the server is backfilling and framing the first real cards
       async function tutorial() {
+        clearInterval(poll); poll = null;   // the welcome screen's watch for approvals in another browser
         el.hidden = true;
         app.classList.remove('in-setup');
         try { await window.runTutorial({ setup: true }); } catch (_) {}

@@ -1667,8 +1667,7 @@ window.runTutorial = async function runTutorial({ setup = false } = {}) {
   try {
     const go = await Promise.race([skipped, tutScreen(`
       <h1>Welcome to Verdict!</h1>
-      <p class="setup-lede">Each card is something someone is waiting on you for, with two suggested replies. Here’s a sample card to learn the swipes.</p>
-      <p class="setup-lede">This is just the tutorial: nothing you do here is sent, and no actions are taken.</p>`, 'Start')]);
+      <p class="setup-lede">Each card is a decision waiting on you. Your verdict is sent instantly to the right people.</p>`, 'Start')]);
     if (go === 'skip') return;
     const c = makeCard('decision', TUT_CARD);
     c.slot.classList.add('tut');
