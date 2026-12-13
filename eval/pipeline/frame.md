@@ -86,6 +86,10 @@ In every other case, `resolution` is null.
     coverage it reacts to ("Your PR agency wants to pitch you to reporters at Axios, WIRED and Forbes covering …").
     This outranks the length guide; a sentence may run longer to fit them. If the messages name no reporter or
     outlet, say nothing about it and never guess.
+  - **Self-explanatory.** Every name, term and reference in the summary must make sense to Chris on its own. Don't cite
+    what set the matter off (someone's post, a news item, an earlier thread) unless it changes the decision; if it does,
+    say in plain words what it was. Describe the thing itself ("the story about AI agents reasoning in a language
+    humans can't read") rather than where it came from ("after Brad Smith's Tuesday post").
   - Use only facts stated in the messages.
   - No speculation: no "likely", "may", "probably" or "suggests".
   - No judgments of your own, such as "looks like spam" or "low value".
@@ -108,6 +112,12 @@ In every other case, `resolution` is null.
     reply to the asker that proposes the time, written with the placeholder `[time]`, such as "Happy to talk. Does
     [time] work?". Chris picks the time on his calendar in the app, which fills `[time]`. Never ask the sender for a
     link or other details in this reply; those get sorted out later.
+  - **No term Chris hasn't been given.** Chris sees only the summary and the options, never the messages. An option's
+    `short`, `label` and sends may not use jargon, an acronym, a project name or the asker's own phrase (such as "the
+    reactive pitch", "the Q3 push"), nor point at something in the messages ("Carolyn's framing", "the doc", "her
+    three questions"), unless the summary has already said what it is. Either say in the summary what the
+    thing is, or describe it in plain words in the option ("Let the agency offer you to the reporters already writing
+    about it" rather than "Approve the reactive pitch"). Sends to people who used the term may keep it.
   - Each option has:
     - `short`: 2–4 words, for a button.
     - `label`: one sentence saying what Chris does, addressed to him in the imperative ("Tell Dana yes for

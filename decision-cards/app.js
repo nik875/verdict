@@ -183,7 +183,7 @@ function bezier(x1, y1, x2, y2) {
 }
 const EASE = {
   out: bezier(.2, .8, .2, 1), spring: bezier(.34, 1.45, .5, 1), deal: bezier(.2, .9, .25, 1.04),
-  throw: bezier(.3, .55, .6, 1), inOut: bezier(.45, 0, .55, 1), drop: bezier(.5, 0, .75, 0),
+  throw: bezier(.3, .55, .6, 1), inOut: bezier(.45, 0, .55, 1), settle: bezier(.22, 1.1, .36, 1), drop: bezier(.5, 0, .75, 0),
   pop: bezier(.22, 1.12, .36, 1), wind: bezier(.3, .7, .4, 1),
 };
 
@@ -204,9 +204,11 @@ function setCard(c, ry) {
   const t = Math.abs(Math.sin((ry * Math.PI) / 180));
   (frontUp ? c.front : c.back).querySelector('.sheen')?.style.setProperty('opacity', (t * 0.85).toFixed(3));
 }
-function animate(c, { ry, wrap = [0, 0, 0, 1], ms = 560, ease = 'out', lift = false }) {
+// wrapEase: the card's travel may ease differently from its turn; bump: a detour added on top of that travel, rising
+// and falling away smoothly (zero at both ends), so a turn can swing out and come back in one motion
+function animate(c, { ry, wrap = [0, 0, 0, 1], ms = 560, ease = 'out', lift = false, wrapEase, bump }) {
   if (c.anim) c.anim.stop();
-  const fn = EASE[ease] || EASE.out;
+  const fn = EASE[ease] || EASE.out, wfn = EASE[wrapEase] || fn;
   const r0 = c.ry, r1 = ry === undefined ? c.ry : ry, w0 = c.w.slice(), w1 = wrap;
   if (lift && !REDUCED) { c.lift.classList.remove('lifting'); void c.lift.offsetWidth; c.lift.classList.add('lifting'); }
   return new Promise(res => {
@@ -219,7 +221,8 @@ function animate(c, { ry, wrap = [0, 0, 0, 1], ms = 560, ease = 'out', lift = fa
       if (done) return;
       const k = REDUCED ? 1 : clamp((now - t0) / ms, 0, 1), e = fn(k);
       setCard(c, r0 + (r1 - r0) * e);
-      setWrap(c, ...w0.map((v, i) => v + (w1[i] - v) * e));
+      const we = wfn(k), b = bump && k < 1 ? Math.sin(Math.PI * k) : 0;
+      setWrap(c, ...w0.map((v, i) => v + (w1[i] - v) * we + (bump ? bump[i] * b : 0)));
       if (k < 1) raf = requestAnimationFrame(step); else stop();
     };
     raf = requestAnimationFrame(step);
@@ -384,8 +387,11 @@ async function flip(c, to) {
   // a turn travels the way it was swiped (dragged, it carries on from where the finger left it), then settles
   const from = sideRy(c.side, c), dir = to === 'remind' || c.side === 'remind' ? 0 : Math.sign(ry - from);
   if (dir && !REDUCED) {
-    await animate(c, { ry, wrap: [dir * FLIP_DRIFT, 0, dir * FLIP_TILT, .97], ms: 340, ease: 'out', lift: true });
-    await animate(c, { wrap: [0, 0, 0, 1], ms: 380, ease: 'spring' });
+    // one motion: the turn decelerates into place (a few degrees past, then back), while the card swings out
+    // toward the swipe and drifts home; a drag that already carried it out just swings less
+    const out = Math.max(0, 1 - Math.abs(c.w[0]) / FLIP_DRIFT);
+    await animate(c, { ry, ms: 720, ease: 'settle', wrapEase: 'inOut', lift: true,
+                       bump: [dir * FLIP_DRIFT * out, 0, dir * FLIP_TILT * out, -.03 * out] });
   } else {
     await animate(c, { ry, ms: 600, lift: true });
   }
