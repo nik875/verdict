@@ -108,7 +108,9 @@ def create_app(sim=None, ticker: bool = True, signing_secret: str | None = None,
                 sender = WebPushSender(str(DATA_DIR / 'vapid'))
             from .claude_cli import from_env
             # paused: the simulation panel is the only thing that moves the clock (and so the only cause of model calls)
-            state['sim'] = SimApp(env_start, paused=True, push_sender=sender, llm=from_env(),
+            from .llm_cache import CachedLLM
+            cache = DATA_DIR / 'llm-cache.jsonl' if os.environ.get('LLM') == 'claude' else None
+            state['sim'] = SimApp(env_start, paused=True, push_sender=sender, llm=CachedLLM(from_env(), cache),
                                   jit=int(os.environ.get('JIT_BUFFER', '3')) or None)
         return state['sim']
 
@@ -123,11 +125,27 @@ def create_app(sim=None, ticker: bool = True, signing_secret: str | None = None,
                                        start=sim.clock.now() if sim else env_start)
         return state['ctl']
 
+    def fingerprint(a) -> str:
+        """Changes whenever a step, a Back, a reinstall or anything Chris does on the deck changes the state."""
+        rows = a.db.all('SELECT id, state, versions FROM cards ORDER BY id')
+        extra = a.db.one("SELECT (SELECT COUNT(*) FROM decisions) d, (SELECT COUNT(*) FROM outbox WHERE status='done') o")
+        return f"{id(a)}|{iso(a.clock.now())}|{json.dumps(rows)}|{extra['d']}|{extra['o']}"
+
     def loop():
+        from .llm_cache import CachedLLM
+        last = None
         while True:
             try:
                 if not (state['ctl'] and state['ctl'].busy):   # a control is stepping the clock itself
-                    S().engine.tick()
+                    a = S()
+                    with a.engine.lock:
+                        a.engine.tick()
+                        # look ahead to the next event, so clicking it finds its model calls answered
+                        if dev and isinstance(a.llm, CachedLLM) and a.engine.sim:
+                            fp = fingerprint(a)
+                            if fp != last:
+                                last = fp
+                                C().lookahead()
             except Exception as e:   # noqa: BLE001 - keep ticking; the error is visible in the server log
                 print('tick failed:', repr(e), flush=True)
             if state['stop'].wait(TICK_S):
@@ -145,6 +163,7 @@ def create_app(sim=None, ticker: bool = True, signing_secret: str | None = None,
 
     api = FastAPI(title='Decision Deck', lifespan=lifespan)
     api.state.sim = S   # the live SimApp (replaced when the panel reinstalls), for tests
+    api.state.ctl = C   # the simulation controls, for tests
     api.state.mode = mode
     if auth:
         from .auth import install

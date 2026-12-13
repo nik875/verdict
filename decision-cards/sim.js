@@ -21,13 +21,16 @@
     const busy = running || !!st.busy;
     ctl.forEach(b => b.disabled = busy || (b.dataset.ctl.startsWith('back') && !st.can_back));
     installBtn.disabled = resetBtn.disabled = date.disabled = busy;
-    $('#simModel').textContent = st.model.calls ? `${st.model.name} · ${st.model.calls} calls · $${st.model.cost_usd.toFixed(2)}` : st.model.name;
+    $('#simModel').textContent = st.model.calls ? `${st.model.name} · ${st.model.calls} calls · $${st.model.cost_usd.toFixed(2)}${st.model.cached ? ` · ${st.model.cached} from cache` : ''}` : st.model.name;
     resetBtn.textContent = `Reset to ${day(st.start_day)}`;
     date.min = st.range[0]; date.max = st.range[1];
     if (st.busy) { $('#simClock').textContent = st.busy[0].toUpperCase() + st.busy.slice(1) + '…'; $('#simSub').textContent = 'Running the pipeline'; return; }
     $('#simClock').textContent = st.now_local + ' CT';
     $('#simSub').textContent = `Day ${st.day_n} of ${st.days_available} in the data · installed ${day(st.installed_day)}${st.paused ? '' : ' · clock running'}`;
-    $('#simNext').innerHTML = st.next ? `Next: <b>${esc(ctTime(st.next.at))}</b> · ${esc(st.next.what)}` : 'Nothing left in the data.';
+    const ah = st.ahead || {};
+    const ahead = ah.state === 'running' ? ' · <i>working out the next event…</i>'
+      : ah.state === 'ready' && ah.at ? ` · <i>next event ready (${esc(ctTime(ah.at))})</i>` : '';
+    $('#simNext').innerHTML = (st.next ? `Next: <b>${esc(ctTime(st.next.at))}</b> · ${esc(st.next.what)}` : 'Nothing left in the data.') + ahead;
     if (lastDay !== st.installed_day) { date.value = st.installed_day; lastDay = st.installed_day; }
     $('#simHint').textContent = `Data runs ${day(st.range[0])} to ${day(st.range[1])}. Installs at 6 PM Central with that day's messages.`;
     paneHTML();

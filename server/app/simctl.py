@@ -12,7 +12,13 @@ times, so the cards are the same as in real time.
 
 A snapshot is taken before every step: the database (SQLite backup), the stubs' writes (what the app sent, read marks,
 calendar blocks), the clock and the panel log. Restoring one is exact. The model isn't rolled back: with the real model,
-replaying a step calls it again.
+replaying a step calls it again (unless the model is cached, see below).
+
+Look-ahead (`lookahead()`): whenever the state changes, a background thread copies it into a shadow SimApp and runs the
+next step there, assuming Chris will click Next event. First it jumps the shadow ahead LOOKAHEAD_ARRIVALS messages in a
+single tick, so the upcoming batches are framed in parallel, then it steps the way Next event does. With the model
+behind `llm_cache.CachedLLM`, the real step then finds its calls answered (or waits on the ones still running). A newer
+state change cancels a look-ahead in progress.
 """
 from __future__ import annotations
 
@@ -23,6 +29,7 @@ import itertools
 import json
 import sqlite3
 import threading
+import traceback
 
 from .engine import EXPIRE_D, SimApp
 from .pipeline import BATCH_S, load_card
@@ -31,6 +38,7 @@ from .timeutil import CENTRAL, iso, local, parse
 
 INSTALL_HOUR = 18           # "installed that evening"
 EVENT_CAP_D = 7             # Next event gives up after a week of simulated time with no deck change
+LOOKAHEAD_ARRIVALS = 40     # how far the look-ahead jumps in one parallel tick before stepping
 _SLACK_STATE = ('posted', 'last_read', 'extra_channels', 'injected')
 _GOOGLE_STATE = ('sent', 'labels', 'app_events')
 _REASON = {'decided': 'Chris answered it himself', 'withdrawn': 'Nothing left for Chris', 'expired': 'Open 7 days',
@@ -53,6 +61,58 @@ class SimControls:
         times = sorted({m.iso for ws in H.slack_workspaces().values() for m in ws.messages} | {e.iso for e in H.emails()})
         self.arrivals = times                  # every historical message time, for jumping ahead
         self.range = (local(parse(times[0])).date().isoformat(), local(parse(times[-1])).date().isoformat())
+        self.gen = 0                           # look-ahead generation; a newer one cancels the older
+        self.ahead: dict = {'state': 'idle'}
+        self.cancelled = lambda: False         # set on a shadow copy of the controls
+
+    # ---- look-ahead -------------------------------------------------------------------------------------------------
+    def lookahead(self, background: bool = True):
+        """Start working out the next event from the current state. Call with the engine lock held, so the snapshot is
+        consistent."""
+        self.gen += 1
+        gen, snap, a = self.gen, self._snap('lookahead'), self.app
+        self.ahead = {'state': 'running', 'from': iso(snap['now'])}
+        if not background:
+            return self._lookahead(gen, snap, a)
+        threading.Thread(target=self._lookahead, args=(gen, snap, a), daemon=True).start()
+
+    def _shadow(self, a: SimApp, snap: dict) -> 'SimControls':
+        shadow = SimApp(snap['now'], paused=True, llm=a.llm, install=False, jit=a.engine.pipeline.jit)
+        ctl = copy.copy(self)
+        ctl.get_app, ctl.log, ctl.stack = (lambda: shadow), [], []
+        ctl._restore(snap)
+        return ctl
+
+    def _lookahead(self, gen: int, snap: dict, a: SimApp):
+        ctls = []
+        stale = lambda: self.gen != gen   # noqa: E731
+        try:
+            # 1. jump ahead in one tick: the batches that close by then are framed in parallel
+            warm = self._shadow(a, snap); ctls.append(warm)
+            i = bisect.bisect_right(self.arrivals, iso(snap['now']))
+            if i < len(self.arrivals):
+                horizon = min(parse(self.arrivals[min(i + LOOKAHEAD_ARRIVALS, len(self.arrivals) - 1)]),
+                              snap['now'] + D.timedelta(days=EVENT_CAP_D))
+                warm.app.clock.set(horizon + D.timedelta(seconds=BATCH_S + 1))
+                warm.app.engine.tick()
+            if stale(): return
+            # 2. the step itself, as Next event will run it; its calls are now mostly answered
+            ctl = self._shadow(a, snap); ctls.append(ctl)
+            ctl.cancelled = stale
+            deltas, _, done = ctl._step()
+            if not stale():
+                self.ahead = {'state': 'ready', 'from': iso(snap['now']), 'at': iso(ctl.app.clock.now()),
+                              'changes': len(deltas), 'done': done}
+        except _Cancelled:
+            pass
+        except Exception as e:   # noqa: BLE001 - a failed look-ahead only means the real step does the work
+            traceback.print_exc()
+            if not stale():
+                self.ahead = {'state': 'failed', 'from': iso(snap['now']), 'error': repr(e)[:200]}
+        finally:
+            snap['db'].close()
+            for c in ctls:
+                c.app.db.conn.close()
 
     # ---- state ------------------------------------------------------------------------------------------------------
     @property
@@ -143,6 +203,8 @@ class SimControls:
         cap = until or a.clock.now() + D.timedelta(days=EVENT_CAP_D)
         before, ticks = self.open_cards(), 0
         while True:
+            if self.cancelled():
+                raise _Cancelled
             t = self._next_wake(a.clock.now())
             if t is None or t > cap:
                 if until and a.clock.now() < until:
@@ -260,8 +322,9 @@ class SimControls:
         llm = getattr(a.llm, 'stats', None)
         model = {'name': 'Claude' if llm else 'Stub model', 'calls': (llm or {}).get('calls', 0),
                  'cost_usd': round((llm or {}).get('cost_usd', 0.0), 3)}
+        model['cached'] = getattr(a.llm, 'hits', 0)
         base = {'busy': self.busy, 'range': list(self.range), 'start_day': local(self.start).date().isoformat(),
-                'model': model}
+                'model': model, 'ahead': self.ahead}
         if self.busy:
             return base
         with a.engine.lock:
@@ -286,6 +349,10 @@ class SimControls:
                             'versions': c['versions']} for c in cards],
                     counts=counts, log=self.log[-80:],
                     outbox=[dict(o, target=_target(o['target'])) for o in outbox], pushes=pushes)
+
+
+class _Cancelled(Exception):
+    pass
 
 
 def _target(raw: str) -> str:

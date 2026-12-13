@@ -67,6 +67,9 @@ Dev mode (the simulation):
 - `SIM_START`: ISO start time of the simulated clock. Defaults to Thu Dec 10 2026, 08:00 Central.
   The clock is always paused: it moves only when the simulation panel steps it (`/api/sim/*`), so the model runs only
   for what you step into.
+  After every change the server works out the next event in the background (a copy of the state, stepped ahead), so
+  Next event finds its model calls already answered. Model answers are cached by exact input
+  (`app/llm_cache.py`); with `LLM=claude` the cache is kept in `data/llm-cache.jsonl`, so a restart doesn't pay again.
 - `JIT_BUFFER` (default 3): the deck cap. Every batch is framed as soon as it closes, newest first, with up to 8
   conversations' model calls at once. New cards wait hidden (`queued`); the newest are shown while the deck has room.
   The backlog from before install fills it only to one short of the cap, so new arrivals have room. `0`: no cap.
