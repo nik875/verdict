@@ -5,6 +5,7 @@ import json
 import pytest
 from cryptography.fernet import Fernet
 
+from app.actions import ActionError
 from app.live.app import Config, LiveApp
 from app.pipeline import frame_input, load_card
 from app.recipients import NO_SCHEDULING, resolve
@@ -84,15 +85,12 @@ def test_deck_says_scheduling_is_off_and_hides_the_option(app):
     assert r['scheduling'] is False and [k['options'] for k in r['cards']] == [None]
 
 
-def test_later_brings_the_card_back_with_no_calendar_event(app):
-    start = NOW + D.timedelta(hours=1)
-    r = app.actions.later('c1', iso(start), 10)
-    assert r['calendar'] is False
-    assert app.db.one("SELECT COUNT(*) n FROM outbox")['n'] == 0
-    assert app.db.one("SELECT status FROM decisions WHERE id=?", (r['decision_id'],))['status'] == 'done'
-    assert load_card(app.db, 'c1')['state'] == 'later'
-    app.engine.resurface(start + D.timedelta(minutes=1))
-    assert load_card(app.db, 'c1')['state'] == 'open'
+def test_there_is_no_remind_me(app):
+    with pytest.raises(ActionError) as e:
+        app.actions.later('c1', iso(NOW + D.timedelta(hours=1)), 10)
+    assert e.value.status == 409
+    assert app.db.one("SELECT COUNT(*) n FROM outbox")['n'] == 0 and load_card(app.db, 'c1')['state'] == 'open'
+    assert app.db.one("SELECT COUNT(*) n FROM decisions")['n'] == 0
 
 
 def test_voice_and_ask_are_told(app):

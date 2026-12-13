@@ -148,8 +148,8 @@ def run(env=os.environ, http: httpx.Client | None = None, out=print, claude_call
 
     if env.get('GOOGLE') == 'off':
         line('ok', 'Google', 'off (GOOGLE=off): Slack only, no email')
-        line('ok', 'Scheduling', 'off (no Google Calendar): cards offer no calendar actions or "Set aside time", and '
-             'Remind me only brings a card back at the time picked, with no calendar event')
+        line('ok', 'Scheduling', 'off (no Google Calendar): cards offer no calendar actions or "Set aside time", '
+             'and there is no Remind me')
     else:
         oauth('Google', 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', check_google, 'google')
         if not env.get('GOOGLE_LOGIN_HINT'):

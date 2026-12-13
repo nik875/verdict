@@ -363,10 +363,11 @@ class Actions:
         return f"{c['summary']}\n\nOptions:\n{opts}\n\n{link}\n\nAdded by decision app · card {card['id']}"
 
     def later(self, card_id: str, start: str, minutes: int, ack: bool = False, ack_text: str | None = None) -> dict:
-        """Put the card off until `start`. With a calendar it is a ◆ block there; without one (no Google) nothing is
-        written anywhere: the card just comes back at that time."""
+        """Put the card off until `start` with a ◆ block on his calendar. With no calendar (no Google) there is no
+        Remind me: the app hides it, and this refuses."""
         card = self._card(card_id)
-        block = self.conn.scheduling
+        if not self.conn.scheduling:
+            raise ActionError(409, 'Remind me needs a connected calendar')
         s = parse(start)
         e = s + D.timedelta(minutes=int(minutes))
         now = self._now()
@@ -387,20 +388,17 @@ class Actions:
             if not ack_action['text'] or ack_action.get('blocked'):
                 raise ActionError(409, {'blocked': [ack_action.get('blocked') or 'empty acknowledgement']})
         with self.db.tx() as db:
-            # no block and no acknowledgement: nothing to execute, so it is done at once (resurface waits for pending)
-            status = 'pending' if block or ack_action else 'done'
             db.x("INSERT INTO decisions(id, card_id, choice, label, status, created_ts, execute_after) "
-                 "VALUES(?,?,'later',?, ?, ?, ?)", (did, card_id, target['title'], status, iso(now), iso(now)))
-            if block:
-                db.x("INSERT INTO outbox(decision_id, card_id, kind, target, text, execute_after) "
-                     "VALUES(?,?,'calendar',?,?,?)", (did, card_id, json.dumps(target), target['title'], iso(now)))
+                 "VALUES(?,?,'later',?, 'pending', ?, ?)", (did, card_id, target['title'], iso(now), iso(now)))
+            db.x("INSERT INTO outbox(decision_id, card_id, kind, target, text, execute_after) "
+                 "VALUES(?,?,'calendar',?,?,?)", (did, card_id, json.dumps(target), target['title'], iso(now)))
             if ack_action:
                 db.x("INSERT INTO outbox(decision_id, card_id, kind, target, text, execute_after) VALUES(?,?,'send',?,?,?)",
                      (did, card_id, json.dumps(dict(ack_action['target'], who=ack_action['who'],
                                                     verb=ack_action['verb'])), with_tag(ack_action['text']), iso(now)))
             db.x("UPDATE cards SET state='later', later_start=?, later_end=?, updated_ts=? WHERE id=?",
                  (iso(s), iso(e), iso(now), card_id))
-        return {'decision_id': did, 'start': iso(s), 'end': iso(e), 'calendar': block}
+        return {'decision_id': did, 'start': iso(s), 'end': iso(e)}
 
     # ---- executor ----------------------------------------------------------------------------------------------------
     def process_outbox(self) -> int:

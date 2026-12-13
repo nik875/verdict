@@ -19,7 +19,7 @@ const MIC_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stro
 let DECISIONS = [];   // open cards, in the shape the deck draws (server/app/ui.py)
 const DRAFTS = {};    // demo-only lookup of full drafts; from the server, an action's `what` is already the full text
 let CALENDAR = {};    // busy blocks per local day: { 'YYYY-MM-DD': [{ s, e, t }] }, minutes from midnight Central
-let SCHEDULING = true;   // false: no calendar connected (no Google), so Remind me only brings the card back
+let SCHEDULING = true;   // false: no calendar connected (no Google), so there is no Remind me at all
 let WORKING = false;   // live: the server is still reading messages or framing cards, so an empty deck isn't final yet
 let NOW = { day: '', m: 0 };
 let PROCESSED = null; // messages the app has read since install, for the end screen   // the server's clock (simulated in the demo), Central
@@ -51,6 +51,7 @@ async function loadDeck(fresh = false) {
   const r = await api(fresh ? '/api/deck?fresh=1' : '/api/deck');
   WORKING = !!r.working;
   SCHEDULING = r.scheduling !== false;
+  document.querySelectorAll('.key-remind').forEach(e => { e.hidden = !SCHEDULING; });
   const [day, t] = r.now_local.split('T');
   NOW = { day, m: +t.slice(0, 2) * 60 + +t.slice(3, 5) };
   if (r.processed != null) PROCESSED = r.processed;
@@ -100,7 +101,7 @@ function frontHTML(d) {
     <div class="body">
       <div class="top-actions">
         <button class="ta ta-dismiss" type="button" aria-label="Dismiss: handle it yourself, messages stay unread">Dismiss</button>
-        <button class="ta ta-remind" type="button" aria-label="${SCHEDULING ? 'Remind me later with a calendar block' : 'Remind me later: the card comes back at the time you pick'}">${BELL_SVG}Remind me</button>
+        ${SCHEDULING ? `<button class="ta ta-remind" type="button" aria-label="Remind me later with a calendar block">${BELL_SVG}Remind me</button>` : ''}
       </div>
       <button class="source open-thread" type="button"${d.source.open_url ? '' : ' disabled'} aria-label="${d.source.open_url ? 'Open the thread: ' : 'Open thread, not available: '}from ${esc(d.source.from)} via ${CH[d.source.ch].label}">${badge(d.source.ch)}<span>From <b>${esc(d.source.from)}</b> via ${CH[d.source.ch].label}${d.source.time ? ` · ${esc(d.source.time)}` : ''}</span>${OUT_SVG}</button>
       ${d.resolution ? `<div class="resolved"><div class="tag">No longer needs you</div><p>${esc(d.resolution)}</p></div>` : ''}
@@ -1511,8 +1512,7 @@ function remindHTML(c) {
     return `<div class="rm-busy" style="top:${pct(st)}%;height:${pct(en) - pct(st)}%"><span>${esc(b.t)}</span></div>`;
   }).join('');
   const clash = busyOn(L.day).find(b => L.s < b.e && L.e > b.s);
-  const why = !SCHEDULING ? `${L.why} · no calendar connected: the card comes back here then`
-    : clash ? `${L.why} · overlaps ${esc(clash.t)}` : L.edge ? `${L.why} · ${L.edge.e === L.s ? 'right after' : 'right before'} ${esc(L.edge.t)}` : `${L.why} · open time`;
+  const why = clash ? `${L.why} · overlaps ${esc(clash.t)}` : L.edge ? `${L.why} · ${L.edge.e === L.s ? 'right after' : 'right before'} ${esc(L.edge.t)}` : `${L.why} · open time`;
   const firstName = ack.who.split(' ')[0];
   const o = sched && d.options[L.forSide];
   const event = sched && (o.actions.find(a => a.ch === 'calendar') || {}).what;
@@ -1549,7 +1549,7 @@ function rerenderRemind(c) {
 }
 function openRemind(c) {
   if (c && c.teaching) stopTeach(c);
-  if (!c || c.busy || c.dragging || S.locked || S.wild || c.side !== 'front') return;
+  if (!SCHEDULING || !c || c.busy || c.dragging || S.locked || S.wild || c.side !== 'front') return;
   c.later = c.later && !isSched(c) ? c.later : defaultLater(c.d);
   c.backSide = null;
   setBack(c, 'remind');
@@ -1635,8 +1635,7 @@ async function confirmRemind(c) {
     if (closed(e)) return retire(c);
     toast(e.message); c.busy = false; S.locked = false; return;
   }
-  const actions = [SCHEDULING ? { ch: 'calendar', who: 'You', what: `${dayName(L.day, 'long')}, ${range(L.s, L.e)} · ◆ Decide: ${d.title}` }
-    : { ch: 'calendar', who: 'Verdict', reminder: true, what: `${dayName(L.day, 'long')}, ${hm(L.s)} ${ap(L.s)} · ${d.title}` }];
+  const actions = [{ ch: 'calendar', who: 'You', what: `${dayName(L.day, 'long')}, ${range(L.s, L.e)} · ◆ Decide: ${d.title}` }];
   if (L.ack) actions.push({ ch: ack.ch, who: ack.who, what: ackText(L) });
   buzz([10, 40, 16]);
   // the card lifts off the table toward the top, as if filed away
@@ -1653,8 +1652,8 @@ const recapEl = $('#recap');
 const CHECK_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10.5"/><path d="M7.2 12.4l3.2 3.2 6.4-6.8"/></svg>';
 function recapRow(a, i) {
   const isYou = a.who === 'You';
-  const who = a.reminder ? 'Back on your deck' : isYou ? 'Your calendar' : a.who;
-  const via = a.reminder ? 'no calendar event' : a.ch === 'calendar' ? 'updated' : `${CH[a.ch].label}${a.count ? ` · ${a.count} messages` : ''}${a.handoff ? ' · you send it' : ''}`;
+  const who = isYou ? 'Your calendar' : a.who;
+  const via = a.ch === 'calendar' ? 'updated' : `${CH[a.ch].label}${a.count ? ` · ${a.count} messages` : ''}${a.handoff ? ' · you send it' : ''}`;
   return `<li style="--i:${i}">
       <span class="rc-check">${CHECK_SVG}</span>
       <span class="rc-text"><b>${esc(who)}</b> <span class="rc-via">${badge(a.ch)}${via}</span><span class="rc-what">${esc(a.msg != null ? a.msg.replace(/\s+/g, ' ') : a.what)}</span></span>
