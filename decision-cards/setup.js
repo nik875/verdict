@@ -6,7 +6,10 @@
      install        how to Add to Home Screen from Safari, Continue (skipped inside the installed app)
      notifications  one button for the iOS permission prompt (only in the installed app: Safari on iOS has no push)
 
-   In dev mode (<html data-mode="dev">) there is no setup: runSetup() returns at once. */
+   Afterwards the avatar in the top bar opens the account panel: what's connected (connect or disconnect each), and
+   Sign out.
+
+   In dev mode (<html data-mode="dev">) there is no setup and no account panel: runSetup() returns at once. */
 (() => {
   const ICON = {
     google: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M22.5 12.3c0-.8-.1-1.5-.2-2.2H12v4.2h5.9a5 5 0 0 1-2.2 3.3v2.7h3.5c2.1-1.9 3.3-4.7 3.3-8Z"/><path fill="#34A853" d="M12 23c3 0 5.5-1 7.2-2.7l-3.5-2.7c-1 .7-2.2 1.1-3.7 1.1-2.9 0-5.3-1.9-6.2-4.5H2.2v2.8A11 11 0 0 0 12 23Z"/><path fill="#FBBC05" d="M5.8 14.2a6.6 6.6 0 0 1 0-4.3V7.1H2.2a11 11 0 0 0 0 9.9l3.6-2.8Z"/><path fill="#EA4335" d="M12 5.4c1.6 0 3.1.6 4.2 1.7l3.2-3.2A11 11 0 0 0 2.2 7.1l3.6 2.8C6.7 7.3 9.1 5.4 12 5.4Z"/></svg>',
@@ -41,6 +44,79 @@
     await call('/api/push/subscribe', sub.toJSON());
   }
 
+  const REOPEN = 'verdict.account';   // set while a Connect from the panel is away at Google or Slack
+
+  function account(st, error) {
+    const btn = document.getElementById('avatar');
+    if (!btn) return;
+    btn.textContent = (st.user || '?').trim().charAt(0).toUpperCase();
+    btn.hidden = false;
+    let el = null;
+
+    function close() {
+      if (!el) return;
+      const e = el; el = null;
+      e.classList.add('out');
+      setTimeout(() => e.remove(), 260);
+      btn.focus();
+    }
+
+    function render() {
+      const g = st.google, sl = st.slack;
+      const sub = s => s ? `<small>${esc(s)}</small>` : '';
+      const row = (key, icon, label, small, err) => `<div class="conn ${err ? 'bad' : 'done'}">${icon}<span><b>${esc(label)}</b>${sub(err ? 'Stopped working. Disconnect and connect it again.' : small)}</span><button type="button" class="conn-x" data-key="${esc(key)}">Disconnect</button></div>`;
+      const add = (href, icon, label, on) => on
+        ? `<a class="conn" href="${href}" data-away>${icon}<span><b>${label}</b></span></a>`
+        : `<div class="conn off">${icon}<span><b>${label}</b><small>Not set up on this server yet</small></span></div>`;
+      const ws = sl.workspaces;
+      el.innerHTML = `
+        <div class="setup-body">
+          <button class="acct-close" type="button" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+          <div class="acct-who"><span class="avatar big" aria-hidden="true">${esc(btn.textContent)}</span><span><small>Signed in as</small><b>${esc(st.user)}</b></span></div>
+          <h2>Connections</h2>
+          <div class="conns">
+            ${g.email ? row('google', ICON.google, 'Google', g.email, g.error) : add('/auth/google/start', ICON.google, 'Connect Google', g.configured)}
+            ${ws.map(w => row('slack:' + w.team_id, ICON.slack, w.name, 'Slack', w.error)).join('')}
+            ${add(ws.length ? '/auth/slack/start?another=1' : '/auth/slack/start', ICON.slack, ws.length ? 'Connect another workspace' : 'Connect Slack', sl.configured)}
+          </div>
+          <p class="setup-error" role="alert" ${error ? '' : 'hidden'}>${esc(error)}</p>
+        </div>
+        <form method="post" action="/logout"><button class="setup-primary acct-out" type="submit">Sign out</button></form>`;
+      el.querySelector('.acct-close').onclick = close;
+      el.querySelectorAll('[data-away]').forEach(a => a.onclick = () => sessionStorage.setItem(REOPEN, '1'));
+      el.querySelectorAll('.conn-x').forEach(b => b.onclick = async () => {
+        if (!b.classList.contains('sure')) {   // the first tap asks, the second disconnects
+          b.classList.add('sure'); b.textContent = 'Tap to confirm';
+          setTimeout(() => { if (b.isConnected && !b.disabled) { b.classList.remove('sure'); b.textContent = 'Disconnect'; } }, 3000);
+          return;
+        }
+        b.disabled = true; b.textContent = 'Disconnecting…';
+        try { st = await call('/api/account/disconnect', { key: b.dataset.key }); error = null; }
+        catch (e) { error = 'Couldn’t disconnect. Try again.'; }
+        render();
+      });
+    }
+
+    async function open() {
+      if (el) return;
+      el = document.createElement('section');
+      el.className = 'setup acct in';
+      el.setAttribute('role', 'dialog');
+      el.setAttribute('aria-label', 'Account');
+      document.getElementById('app').appendChild(el);
+      render();
+      el.querySelector('.acct-close').focus();
+      try { st = await call('/api/setup'); if (el) render(); } catch (_) {}
+    }
+
+    btn.onclick = open;
+    // the deck's keys (arrows, Space, X…) stay with the deck: none reach it while the panel is open
+    document.addEventListener('keydown', e => { if (!el) return; e.stopPropagation(); if (e.key === 'Escape') close(); }, true);
+    // back from a Connect started in the panel: show the panel again, with how it went
+    if (sessionStorage.getItem(REOPEN) && st.steps.welcome) { sessionStorage.removeItem(REOPEN); open(); }
+    else error = null;
+  }
+
   window.runSetup = async function runSetup() {
     if (document.documentElement.dataset.mode === 'dev') return;
     document.querySelector('.stage-note')?.remove();
@@ -51,6 +127,7 @@
 
     const q = new URLSearchParams(location.search);
     let error = q.get('connect_error');
+    account(st, error);
     if (q.has('connect_error') || q.has('connected')) history.replaceState(null, '', location.pathname);
 
     if (!screenFor(st)) {

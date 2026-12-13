@@ -50,6 +50,11 @@ def exchange_code(code: str, client_id: str, client_secret: str, redirect_uri: s
     return r.json()
 
 
+def revoke(token: str, client: httpx.Client | None = None) -> None:
+    """Give a refresh token back to Google, so it stops working (Disconnect in the account panel)."""
+    (client or httpx.Client(timeout=30)).post('https://oauth2.googleapis.com/revoke', data={'token': token})
+
+
 def _b64d(s: str) -> str:
     return base64.urlsafe_b64decode(s + '=' * (-len(s) % 4)).decode('utf-8', 'replace')
 

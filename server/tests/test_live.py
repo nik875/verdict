@@ -315,3 +315,42 @@ def test_slack_manifest_matches_the_routes():
     assert m['oauth_config']['scopes']['user'] == routes.SLACK_USER_SCOPES
     assert m['settings']['event_subscriptions']['request_url'] == 'https://v.test/slack/events'
     assert not m['settings']['token_rotation_enabled']
+
+
+
+def test_disconnect_forgets_the_account_and_revokes(live, tmp_path, monkeypatch):
+    a, c = live
+    revoked = []
+
+    class RevokableSlack(FakeSlack):
+        def call(self, method, **p):
+            if method == 'auth.revoke':
+                revoked.append((self.token, 'slack'))
+                return {'ok': True, 'revoked': True}
+            return super().call(method, **p)
+
+    class FakeGoogle:
+        def __init__(self, refresh, cid, secret): self.refresh = refresh
+        def gmail_profile(self): return {'emailAddress': 'chris@x.test', 'historyId': '7'}
+        def gmail_list(self, after): return {'messages': []}
+
+    a.slack_factory, a.google_factory = RevokableSlack, FakeGoogle
+    monkeypatch.setattr(a, 'revoke_google', lambda tok: revoked.append((tok, 'google')))
+    a.connect_slack('T1', 'xoxp-1', 'U1')
+    a.connect_slack('T2', 'xoxp-2', 'U2')
+    a.connect_google('r1')
+
+    st = c.post('/api/account/disconnect', json={'key': 'slack:T1'}).json()
+    assert [w['team_id'] for w in st['slack']['workspaces']] == ['T2']
+    assert list(a.conn.slack) == ['slack:T2'] and a.vault.secret('slack:T1') is None
+    assert c.post('/api/account/disconnect', json={'key': 'slack:T1'}).status_code == 404
+
+    g = c.post('/api/account/disconnect', json={'key': 'google'}).json()['google']
+    assert g == {'configured': True, 'connected': False, 'email': None, 'error': None, 'backfill': None}
+    assert a.conn.google is None and a.conn.email_account is None
+    assert revoked == [('xoxp-1', 'slack'), ('r1', 'google')]
+
+    # a restart doesn't bring either back
+    b = LiveApp(str(tmp_path / 'v.db'), str(tmp_path), StubLLM(), config=a.config, slack_factory=FakeSlack,
+                background=False)
+    assert list(b.conn.slack) == ['slack:T2'] and b.conn.google is None

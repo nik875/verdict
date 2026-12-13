@@ -3,6 +3,7 @@
 - `GET /api/setup`: which setup screens this account has finished, and what's connected. `POST /api/setup {step}`
   records a screen as done (welcome | install | notifications). Progress is kept on the server per account, so every
   launch, in Safari or the installed app, resumes at the right screen.
+- `POST /api/account/disconnect {key}`: the account panel's Disconnect (google | slack:<team_id>).
 - `GET /auth/google/start`, `/auth/slack/start[?another=1]`: redirect to the provider's approval screen.
 - `GET /auth/{google,slack}/callback`: trade the code for a token, connect the source (its backfill starts at once),
   and return to the app. The OAuth `state` is one-time, expires in 15 minutes, and records which account started it,
@@ -32,6 +33,10 @@ SLACK_USER_SCOPES = ['channels:history', 'groups:history', 'im:history', 'mpim:h
 
 class Step(BaseModel):
     step: str
+
+
+class Account(BaseModel):
+    key: str   # google | slack:<team_id>
 
 
 def user_of(request: Request) -> str:
@@ -84,6 +89,12 @@ def install_live(api: FastAPI, get_app) -> None:
         done = progress(user)
         done[body.step] = int(time.time())
         get_app().db.put(f'setup:{user}', done)
+        return setup_state(request)
+
+    @api.post('/api/account/disconnect')
+    def disconnect(body: Account, request: Request):
+        if not get_app().disconnect(body.key):
+            raise HTTPException(404, 'not connected')
         return setup_state(request)
 
     # ---- Google -----------------------------------------------------------------------------------------------------

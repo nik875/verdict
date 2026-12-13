@@ -17,6 +17,7 @@ from ..db import DB
 from ..engine import Engine
 from ..push import Push, RecordingSender
 from ..timeutil import RealClock, iso
+from . import google_http
 from .google_http import GoogleHTTP
 from .slack_http import SlackHTTP
 from .vault import Vault, load_key
@@ -98,6 +99,34 @@ class LiveApp:
         self.vault.put(key, 'slack', team, {'token': token, 'user_id': user_id}, iso(self.clock.now()))
         self.start_backfill(key, key)
         return team
+
+    def disconnect(self, key: str) -> bool:
+        """Stop reading an account and forget its token (the account panel's Disconnect). The token is also handed
+        back to the provider, best effort. Cards already framed from it stay. Returns False if it wasn't connected."""
+        secret = self.vault.secret(key)
+        if not any(a['key'] == key for a in self.vault.list()):
+            return False
+        with self.engine.lock:
+            if key == 'google':
+                self.conn.clear_google()
+            else:
+                self.conn.remove_slack(key)
+        self.vault.delete(key)
+        self.db.put(f'backfill:{key}', None)
+        if key == 'google':
+            self.db.put('gmail_history_id', None)
+        try:
+            if key == 'google' and secret:
+                self.revoke_google(secret['refresh_token'])
+            elif secret:
+                self.slack_factory(secret['token']).call('auth.revoke')
+        except Exception as e:  # noqa: BLE001 - the token is gone from here either way
+            print(f'revoking {key} failed: {e!r}', file=sys.stderr, flush=True)
+        return True
+
+    @staticmethod
+    def revoke_google(token: str):
+        google_http.revoke(token)
 
     def start_backfill(self, key: str, account: str):
         self.db.put(f'backfill:{key}', 'running')

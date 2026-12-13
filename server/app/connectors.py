@@ -65,6 +65,14 @@ class Connectors:
         self.slack = {**self.slack, account: sa}   # a new dict, so a loop over the old one isn't disturbed
         return sa
 
+    def remove_slack(self, account: str):
+        self.slack = {k: v for k, v in self.slack.items() if k != account}
+
+    def clear_google(self):
+        self.google = None
+        self.email_account = None
+        self.chris_email = None
+
     def set_google(self, client, email: str):
         self.google = client
         self.email_account = f'email:{email}'
