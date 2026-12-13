@@ -290,7 +290,13 @@ button { font: inherit; color: inherit; }
 .vmark .b1 { stroke: var(--v-coral); }
 .vmark .b2 { stroke: var(--v-amber); }
 .vmark .b3 { stroke: var(--v-teal); }
-.brand { position: absolute; left: 16px; top: 50%; width: 26px; height: 26px; margin-top: -13px; stroke-width: 7; }
+.brand {   /* a button: tap it to replay the intro and reload the deck (app.js) */
+  position: absolute; left: 7px; top: 50%; width: 44px; height: 44px; margin-top: -22px; padding: 9px;
+  border: 0; background: none; cursor: pointer; display: grid; place-items: center;
+}
+.brand .vmark { width: 26px; height: 26px; stroke-width: 7; }
+.brand:active .vmark { transform: scale(.9); }
+.brand:focus-visible { outline: 2px solid var(--ivory); outline-offset: -4px; border-radius: 12px; }
 /* it pops in band by band once the loader has burst open */
 .app.landing .brand path { animation: brandIn .5s var(--ease-back) both; }
 .app.landing .brand .b2 { animation-delay: .07s; }

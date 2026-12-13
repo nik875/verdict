@@ -57,6 +57,10 @@ class Engine:
             self.db.put('last_tick', iso(now))
             return out
 
+    def poll_soon(self):
+        """Poll Gmail on the next tick, not when the interval next runs out. Slack needs nothing: its events are pushed."""
+        self._gmail_at = 0.0
+
     def ingest(self, now: D.datetime) -> int:
         n = 0
         if self.sim:

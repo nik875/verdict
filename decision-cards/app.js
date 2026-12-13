@@ -43,8 +43,8 @@ function errText(d) {
   if (d.closed) return 'Already handled';
   return 'Something went wrong. Try again.';
 }
-async function loadDeck() {
-  const r = await api('/api/deck');
+async function loadDeck(fresh = false) {
+  const r = await api(fresh ? '/api/deck?fresh=1' : '/api/deck');
   WORKING = !!r.working;
   const [day, t] = r.now_local.split('T');
   NOW = { day, m: +t.slice(0, 2) * 60 + +t.slice(3, 5) };
@@ -168,10 +168,11 @@ let S = null;
 const loader = $('#loader'), loaderText = $('#loaderText');
 let loaderShownAt = performance.now(), loaderEnd = 0;
 const loaderUp = () => !loader.hidden && !loader.classList.contains('out');
-function showLoader(text) {
+function showLoader(text, replay = false) {
   clearTimeout(loaderEnd);
   loaderText.textContent = text;
-  if (loaderUp()) return;
+  if (loaderUp() && !replay) return;
+  loader.hidden = true; void loader.offsetWidth;   // restarts the draw-in
   loader.classList.remove('out');
   loader.hidden = false;
   loaderShownAt = performance.now();
@@ -1778,12 +1779,12 @@ window.runTutorial = async function runTutorial({ setup = false } = {}) {
    Boot
    ========================================================= */
 let starting = false;
-async function start() {
+async function start({ fresh = false } = {}) {
   if (starting) return;
   starting = true;
   try {
     let cards;
-    try { cards = await loadDeck(); await loadCalendar(); } catch (_) { cards = []; toast('Can’t reach the server'); }
+    try { cards = await loadDeck(fresh); await loadCalendar(); } catch (_) { cards = []; toast('Can’t reach the server'); }
     const want = new URLSearchParams(location.search).get('card');   // opened from a notification
     if (want) cards.sort((a, b) => (b.id === want) - (a.id === want));
     DECISIONS = cards;
@@ -1809,6 +1810,19 @@ async function start() {
 }
 document.addEventListener('gesturestart', e => e.preventDefault());
 window.restartDeck = start;   // after the tutorial from the account panel
+// The logo: clear the table, replay the intro, and deal a freshly read deck (the server also checks mail right away)
+$('#brand').addEventListener('click', () => {
+  if (starting || tutoring || !S || S.tutorial || app.classList.contains('composing') || listenEl.classList.contains('on')) return;
+  if (S.locked && !app.classList.contains('finished') || S.active?.dragging) return;   // mid-swipe or mid-send
+  table.querySelectorAll('.slot:not(.deck-slot), .end').forEach(el => el.remove());
+  deckSlot.innerHTML = '';
+  app.classList.remove('finished', 'landing');
+  countEl.classList.remove('done'); countNum.textContent = '';
+  S.locked = true;
+  showLoader('Loading', true);
+  buzz(8);
+  start({ fresh: true });
+});
 /* ---------- Simulation clock (dev mode's desktop stage note only) ---------- */
 const DEV = document.documentElement.dataset.mode === 'dev';
 async function showSim() {

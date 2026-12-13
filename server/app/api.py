@@ -199,8 +199,10 @@ def create_app(sim=None, ticker: bool = True, signing_secret: str | None = None,
 
     # ---- deck --------------------------------------------------------------------------------------------------------
     @api.get('/api/deck')
-    def deck():
+    def deck(fresh: bool = False):
         s = S()
+        if fresh:   # the logo was tapped: check for new mail on the next tick instead of waiting out the poll interval
+            s.engine.poll_soon()
         with s.engine.lock:
             rows = s.db.all("SELECT id FROM cards WHERE state='open' ORDER BY opened_ts")
             cards = [ui_card(load_card(s.db, r['id'])) for r in rows]

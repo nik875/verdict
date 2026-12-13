@@ -386,3 +386,12 @@ def test_vapid_subject_is_an_address_apple_accepts():
     assert vapid_subject({'PUBLIC_URL': 'https://example.org/'}) == 'https://example.org'
     assert vapid_subject({'PUBLIC_URL': 'http://localhost:8765'}) == 'https://verdict.kalidasu.com'
     assert vapid_subject({'VAPID_SUBJECT': 'mailto:ops@example.org', 'PUBLIC_URL': 'https://x.org'}) == 'mailto:ops@example.org'
+
+
+def test_deck_fresh_polls_gmail_on_the_next_tick(live):
+    a, c = live
+    a.engine._gmail_at = time.monotonic() + 3600                   # the 30 s interval hasn't run out
+    c.get('/api/deck')
+    assert a.engine._gmail_at > time.monotonic()                   # a plain read leaves the poll alone
+    c.get('/api/deck?fresh=1')                                     # the logo was tapped
+    assert a.engine._gmail_at <= time.monotonic()
