@@ -6,8 +6,8 @@ sign-in. All commands run from the repo root on your laptop.
 
 | Script | What it does |
 |---|---|
-| `provision.sh root@<ip> <domain>` | Once per VM: packages, Caddy, Claude Code, firewall, user, systemd unit, `/etc/verdict/verdict.env` with fresh secrets |
-| `deploy.sh root@<ip>` | Ship the committed code, restart, run the readiness check |
+| `provision.sh root@<ip> <domain>` | Once per VM: packages, Caddy, Claude Code, firewall, user, systemd units, `/etc/verdict/verdict.env` with fresh secrets, and the auto-update timer |
+| `deploy.sh root@<ip>` | By hand: ship your local `HEAD` instead (the timer puts origin/main back on its next change) |
 | `set-env.sh root@<ip> KEY=value …` | Change settings, restart, run the check (no arguments: just the check) |
 | `add-user.sh root@<ip> <name>` | Make a sign-in account; prints its password once |
 
@@ -20,7 +20,8 @@ It also confirms the Google and Slack keys are accepted, without anyone signing 
 2. DNS: an `A` record `<domain> → <IP>`. If the domain is on Cloudflare, turn the proxy off so Caddy can get its
    certificate.
 3. `server/deploy/provision.sh root@<IP> <domain>`
-4. `server/deploy/deploy.sh root@<IP>`. The check shows `FAIL` for Google and Slack until steps 2 and 3 are done.
+4. Wait about a minute: the VM deploys origin/main on its own (`ssh root@<IP> journalctl -u verdict-update -f`).
+   `server/deploy/set-env.sh root@<IP>` runs the check, which shows `FAIL` for Google and Slack until steps 2 and 3.
 5. `server/deploy/add-user.sh root@<IP> chris`. This is the username and password Chris gets.
 
 `https://<domain>` now shows the sign-in page.
@@ -68,12 +69,10 @@ connecting Google and both Slacks, Add to Home Screen, and notifications.
 
 ## Every update
 
-```
-server/deploy/deploy.sh root@<IP>
-```
-
-It deploys `HEAD`: only committed files, so nothing gitignored (the export, transcripts, eval data, keys) can reach
-the VM. The exception is `private/roster.md`, which tells the model who's who. The database, token key and Claude
+Nothing to do: land on main. `verdict-update.timer` checks origin/main every 30 seconds. When main moves, it copies the
+new code in, installs requirements if they changed, and restarts. If the new build doesn't answer within 30 seconds,
+the timer puts the previous build back (`server/deploy/autodeploy.sh`). It deploys only committed files, so nothing gitignored (the export, transcripts, eval data, keys) can reach
+the VM. `private/roster.md`, which tells the model who's who, is copied by hand once with `deploy.sh` or `scp`. The database, token key and Claude
 sign-in are kept across deploys, and nobody is signed out.
 
 Logs: `ssh root@<IP> journalctl -u verdict -f`. To remove an account, delete its line from

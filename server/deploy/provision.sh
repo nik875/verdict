@@ -5,19 +5,20 @@
 #
 # Installs Python, Caddy (HTTPS for <domain>, certificate fetched and renewed automatically), Node and Claude Code (the
 # model runs as `claude -p`), opens the firewall for SSH and the web, creates the `verdict` user and the systemd unit,
-# and writes /etc/verdict/verdict.env with fresh SESSION_SECRET and TOKEN_KEY. An existing env file is kept: only
-# PUBLIC_URL is brought in line with <domain>. Nothing is started until the first deploy.sh.
+# writes /etc/verdict/verdict.env with fresh SESSION_SECRET and TOKEN_KEY (an existing one is kept: only PUBLIC_URL is
+# brought in line with <domain>), and starts verdict-update.timer, which deploys origin/main and follows it from then on
+# (autodeploy.sh).
 set -euo pipefail
 HOST=${1:?usage: server/deploy/provision.sh user@host domain}
 DOMAIN=${2:?usage: server/deploy/provision.sh user@host domain}
 cd "$(dirname "$0")"
 
-scp -q verdict.service "$HOST:/tmp/verdict.service"
+scp -q verdict.service verdict-update.service verdict-update.timer autodeploy.sh "$HOST:/tmp/"
 ssh "$HOST" DOMAIN="$DOMAIN" bash -s <<'REMOTE'
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -q
-apt-get install -y -q python3-venv rsync curl caddy nodejs npm ufw
+apt-get install -y -q python3-venv rsync curl git caddy nodejs npm ufw
 command -v claude >/dev/null || npm install -g -q @anthropic-ai/claude-code
 ufw allow OpenSSH >/dev/null && ufw allow 80 >/dev/null && ufw allow 443 >/dev/null && ufw --force enable >/dev/null
 
@@ -51,10 +52,12 @@ $DOMAIN {
 EOF
 systemctl reload caddy || systemctl restart caddy
 
-mv /tmp/verdict.service /etc/systemd/system/verdict.service
+mv /tmp/verdict.service /tmp/verdict-update.service /tmp/verdict-update.timer /etc/systemd/system/
+install -m 755 /tmp/autodeploy.sh /usr/local/sbin/verdict-autodeploy && rm /tmp/autodeploy.sh
 systemctl daemon-reload
 systemctl enable verdict >/dev/null 2>&1
 chown -R verdict:verdict /opt/verdict
-echo "provisioned for https://$DOMAIN"
+# keep the site on the latest origin/main from now on (the first run deploys it)
+systemctl enable --now verdict-update.timer >/dev/null 2>&1
+echo "provisioned for https://$DOMAIN; following origin/main (journalctl -u verdict-update -f)"
 REMOTE
-echo "next: server/deploy/deploy.sh $HOST"

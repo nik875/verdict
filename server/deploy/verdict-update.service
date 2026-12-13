@@ -1,0 +1,9 @@
+# /etc/systemd/system/verdict-update.service: one run of autodeploy.sh (started by verdict-update.timer)
+[Unit]
+Description=Update Verdict to the latest origin/main
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/verdict-autodeploy
