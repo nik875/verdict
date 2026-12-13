@@ -89,7 +89,7 @@
 
       function welcome() {
         const g = st.google, sl = st.slack, ws = sl.workspaces.filter(w => !w.error);
-        const row = (icon, label, sub, ok) => `<div class="conn done">${icon}<span><b>${esc(label)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</span><i class="ok">${ICON.check}</i></div>`;
+        const row = (icon, label, sub) => `<div class="conn done">${icon}<span><b>${esc(label)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</span><i class="ok">${ICON.check}Connected</i></div>`;
         const btn = (href, icon, label, on) => on
           ? `<a class="conn" href="${href}">${icon}<span><b>${label}</b></span></a>`
           : `<div class="conn off">${icon}<span><b>${label}</b><small>Not set up on this server yet</small></span></div>`;
@@ -98,8 +98,8 @@
             <h1>Welcome to Verdict</h1>
             <p class="setup-lede">Connect your Equistamp, MAIP, and Gmail workspaces</p>
             <div class="conns">
-              ${g.connected ? row(ICON.google, 'Google', g.email, true) : btn('/auth/google/start', ICON.google, 'Connect Google', g.configured)}
-              ${ws.map(w => row(ICON.slack, w.name, 'Slack', true)).join('')}
+              ${g.connected ? row(ICON.google, 'Google', g.email) : btn('/auth/google/start', ICON.google, 'Connect Google', g.configured)}
+              ${ws.map(w => row(ICON.slack, w.name, 'Slack')).join('')}
               ${btn(ws.length ? '/auth/slack/start?another=1' : '/auth/slack/start', ICON.slack, ws.length ? 'Connect another workspace' : 'Connect Slack', sl.configured)}
             </div>
             <p class="setup-error" role="alert" ${error ? '' : 'hidden'}>${esc(error)}</p>

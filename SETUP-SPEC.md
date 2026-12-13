@@ -15,6 +15,7 @@ Screens 2-4 are built in `decision-cards/setup.js`, with their state and the OAu
 2. **Welcome.**
    - Title: "Welcome to Verdict".
    - One line below it: "Connect your Equistamp, MAIP, and Gmail workspaces".
+   - The connectors sit at the top of the screen. Each connected account shows a green **Connected** bubble.
    - **Connect Google:** opens Google's approval screen and returns here, then shows ✓.
    - **Connect Slack:** opens Slack's approval screen. Once a workspace is connected, the button changes to **Connect
      another workspace**, and the connected workspaces are listed with ✓.
