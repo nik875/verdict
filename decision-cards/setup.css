@@ -81,7 +81,8 @@ a.conn:active { opacity: .8; }
 }
 .conn-x.sure { border-color: #e0675d; color: #e0675d; }
 .conn-x:disabled { opacity: .6; }
-.acct form { width: 100%; max-width: 380px; margin: 0 auto; }
+.acct-foot { width: 100%; max-width: 380px; margin: 28px auto 0; display: grid; gap: 10px; }
+.acct-foot .setup-primary { margin: 0; }
 .acct-out { background: none; border: 1px solid #2c3038; color: #e0675d; }
 
 /* Tutorial (app.js runTutorial): the sample card, a coach line under it, and a label + Skip in the top bar. */
@@ -184,7 +185,7 @@ a.conn:active { opacity: .8; }
   .ghost { display: none; }
   .coach.on .coach-pill { animation: none; opacity: 1; }
 }
-.acct-tut { margin-top: 0; background: none; border: 1px solid #2c3038; color: var(--ivory); }
+.acct-tut { background: none; border: 1px solid #2c3038; color: var(--ivory); }
 
 /* Tutorial opening (app.js tutIntro): centered lines that rise out of a soft blur, one at a time. */
 .tut-intro {

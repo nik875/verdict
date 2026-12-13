@@ -91,8 +91,10 @@
           </div>
           <p class="setup-error" role="alert" ${error ? '' : 'hidden'}>${esc(error)}</p>
         </div>
-        <button class="setup-primary acct-tut" type="button">Show tutorial</button>
-        <form method="post" action="/logout"><button class="setup-primary acct-out" type="submit">Sign out</button></form>`;
+        <div class="acct-foot">
+          <button class="setup-primary acct-tut" type="button">Show tutorial</button>
+          <form method="post" action="/logout"><button class="setup-primary acct-out" type="submit">Sign out</button></form>
+        </div>`;
       el.querySelector('.acct-close').onclick = close;
       el.querySelector('.acct-tut').onclick = async () => {
         close();
