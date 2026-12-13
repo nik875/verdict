@@ -31,7 +31,8 @@ SETTINGS=${1:?usage: setup.sh [--remove] SETTINGS_FILE (see AGENTS.md)}
 SETTINGS=$(cd "$(dirname "$SETTINGS")" && pwd)/$(basename "$SETTINGS")
 # every setting comes from the file, never from this shell's environment (the operator's own keys stay theirs)
 unset SITE ALLOW_EMAILS VERDICT_USER MAC MAC_USER SSH_OPTS CF_API_TOKEN CF_ACCOUNT_ID CF_ZONE SLACK_CONFIG_TOKEN \
-  SLACK_CONFIG_REFRESH_TOKEN SLACK_API TUNNEL LLM VERDICT_REF SELF_ONLY OPENAI_API_KEY SLACK_TEAMS CLAUDE_CODE_OAUTH_TOKEN
+  SLACK_CONFIG_REFRESH_TOKEN SLACK_API TUNNEL LLM VERDICT_REF SELF_ONLY OPENAI_API_KEY SLACK_TEAMS CLAUDE_CODE_OAUTH_TOKEN \
+  SLACK_APP_ID SLACK_CLIENT_ID SLACK_CLIENT_SECRET SLACK_SIGNING_SECRET
 set -a; . "$SETTINGS"; set +a
 : "${SITE:?set SITE in $SETTINGS}"
 [ $MODE = remove ] || : "${ALLOW_EMAILS:?set ALLOW_EMAILS in $SETTINGS}" "${VERDICT_USER:?set VERDICT_USER in $SETTINGS}"
@@ -205,6 +206,14 @@ extra=()
 for k in SELF_ONLY OPENAI_API_KEY SLACK_TEAMS CLAUDE_CODE_OAUTH_TOKEN; do [ -n "${!k:-}" ] && extra+=("$k=${!k}"); done
 if on_mac <<<"$VPRE; \"\$V\" has SLACK_CLIENT_ID && \"\$V\" has SLACK_SIGNING_SECRET"; then
   echo "already set up (SLACK_CLIENT_ID is set on the Mac): kept"
+elif [ -n "${SLACK_CLIENT_ID:-}" ]; then    # an app made earlier for this address: its keys are in the settings file
+  : "${SLACK_CLIENT_SECRET:?set SLACK_CLIENT_SECRET in $SETTINGS}" "${SLACK_SIGNING_SECRET:?set SLACK_SIGNING_SECRET in $SETTINGS}"
+  creds=$(printf '%s\n' "SLACK_CLIENT_ID=$SLACK_CLIENT_ID" "SLACK_CLIENT_SECRET=$SLACK_CLIENT_SECRET" \
+    "SLACK_SIGNING_SECRET=$SLACK_SIGNING_SECRET" ${SLACK_APP_ID:+"SLACK_APP_ID=$SLACK_APP_ID"})
+  { echo "$VPRE"; echo '"$V" set - > /dev/null <<'"'"'SETTINGS'"'"''; printf '%s\n' "$creds" "${extra[@]}"; echo SETTINGS; } | on_mac \
+    || fail "couldn't save the Slack app's keys on the Mac"
+  echo "using the existing Slack app ${SLACK_APP_ID:-from the settings file}"
+  extra=()
 else
   manifest=$(on_mac <<<"$VPRE; cd \"\$VH/app/server\" && \"\$VH/venv/bin/python\" -m app.live.check slack-manifest $(q "$URL") bot") || fail "couldn't make the Slack manifest on the Mac"
   r=$(slack_api apps.manifest.create manifest="$manifest") || exit $?

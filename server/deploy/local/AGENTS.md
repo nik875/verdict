@@ -43,6 +43,8 @@ again. `1` means failed: the output and `<settings>.log` say why.
 - **A Slack app configuration token** for the user's workspace: at https://api.slack.com/apps, under "Your App
   Configuration Tokens", choose Generate Token. Use its **Refresh Token**: the script rotates it on each run and
   writes the new one back into the settings file, so it keeps working.
+  Or, if a Slack app was already made for this address (its request URL and redirect URL use `SITE`), put its keys in
+  the settings file instead and no token is needed; the app must be installable in the user's workspace.
 
 The two tokens and the Zero Trust setup are one-time human steps per operator, not per install. Every other step is
 the script's.
@@ -63,6 +65,8 @@ CF_API_TOKEN='…'
 CF_ACCOUNT_ID='…'
 CF_ZONE=''                              # optional; default: SITE's last two labels
 SLACK_CONFIG_REFRESH_TOKEN='xoxe-1-…'   # rewritten by the script on every run
+# or, instead of the config token, an app already made for SITE (its Basic Information page; App ID is for --remove):
+# SLACK_APP_ID='A0…' SLACK_CLIENT_ID='…' SLACK_CLIENT_SECRET='…' SLACK_SIGNING_SECRET='…'
 # optional
 SELF_ONLY='1'                           # for a trial: Verdict only ever sends to the user themself
 SLACK_TEAMS=''                          # workspace ids for "Connect another workspace"
