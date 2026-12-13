@@ -67,6 +67,10 @@ class WhoMiddleware:
             CURRENT_USER.reset(token)
 
 
+class PushEnabled(BaseModel):
+    on: bool
+
+
 class Decide(BaseModel):
     choice: str                       # left | right | proposal
     proposal_id: str | None = None
@@ -371,6 +375,11 @@ def create_app(sim=None, ticker: bool = True, signing_secret: str | None = None,
             raise HTTPException(400, 'bad subscription')
         S().push.subscribe(sub)
         return {'ok': True}
+
+    @api.post('/api/push/enabled')
+    def push_enabled(body: PushEnabled):
+        S().push.enabled = body.on
+        return {'on': S().push.enabled}
 
     # ---- simulation (dev mode only) ----------------------------------------------------------------------------------
     def sim_state():

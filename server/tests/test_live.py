@@ -100,6 +100,14 @@ def test_setup_steps_are_saved_per_account(live):
     assert a.db.get('setup:local')['welcome']
 
 
+def test_notifications_switch(live):
+    a, c = live
+    assert c.get('/api/setup').json()['notify'] is True
+    assert c.post('/api/push/enabled', json={'on': False}).json() == {'on': False}
+    assert c.get('/api/setup').json()['notify'] is False and a.push.enabled is False
+    assert c.post('/api/push/enabled', json={'on': True}).json() == {'on': True}
+
+
 def test_slack_oauth_connects_and_backfills(live, monkeypatch):
     a, c = live
     if local(NOW) - local_midnight(NOW) < D.timedelta(minutes=31):

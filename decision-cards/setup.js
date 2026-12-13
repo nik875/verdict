@@ -10,8 +10,9 @@
      notifications  last: Allow (the iOS permission prompt) or Not now (only in the installed app: Safari on iOS
                     has no push)
 
-   Afterwards the avatar in the top bar opens the account panel: what's connected (connect or disconnect each), Show
-   tutorial, and Sign out.
+   Afterwards the avatar in the top bar opens the account panel: what's connected (connect or disconnect each), a
+   Notifications switch (per account: off, nothing is delivered to any device; on, this device is asked and subscribed),
+   Show tutorial, and Sign out.
 
    In dev mode (<html data-mode="dev">) there is no setup and no account panel: runSetup() returns at once. */
 (() => {
@@ -19,6 +20,7 @@
     google: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M22.5 12.3c0-.8-.1-1.5-.2-2.2H12v4.2h5.9a5 5 0 0 1-2.2 3.3v2.7h3.5c2.1-1.9 3.3-4.7 3.3-8Z"/><path fill="#34A853" d="M12 23c3 0 5.5-1 7.2-2.7l-3.5-2.7c-1 .7-2.2 1.1-3.7 1.1-2.9 0-5.3-1.9-6.2-4.5H2.2v2.8A11 11 0 0 0 12 23Z"/><path fill="#FBBC05" d="M5.8 14.2a6.6 6.6 0 0 1 0-4.3V7.1H2.2a11 11 0 0 0 0 9.9l3.6-2.8Z"/><path fill="#EA4335" d="M12 5.4c1.6 0 3.1.6 4.2 1.7l3.2-3.2A11 11 0 0 0 2.2 7.1l3.6 2.8C6.7 7.3 9.1 5.4 12 5.4Z"/></svg>',
     slack: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#E01E5A" d="M5 15.2a2.1 2.1 0 1 1-2.1-2.1H5v2.1Zm1 0a2.1 2.1 0 0 1 4.2 0v5.2a2.1 2.1 0 1 1-4.2 0v-5.2Z"/><path fill="#36C5F0" d="M8.1 5a2.1 2.1 0 1 1 2.1-2.1V5H8.1Zm0 1a2.1 2.1 0 0 1 0 4.2H2.9a2.1 2.1 0 1 1 0-4.2h5.2Z"/><path fill="#2EB67D" d="M19 8.1a2.1 2.1 0 1 1 2.1 2.1H19V8.1Zm-1 0a2.1 2.1 0 0 1-4.2 0V2.9a2.1 2.1 0 1 1 4.2 0v5.2Z"/><path fill="#ECB22E" d="M15.9 19a2.1 2.1 0 1 1-2.1 2.1V19h2.1Zm0-1a2.1 2.1 0 0 1 0-4.2h5.2a2.1 2.1 0 1 1 0 4.2h-5.2Z"/></svg>',
     check: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    bell: '<svg class="bell" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15L6 16ZM10 20.5a2 2 0 0 0 4 0" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>',
     share: '<svg class="ios-share" viewBox="0 0 24 24" aria-label="Share"><path d="M12 3v12M8 7l4-4 4 4M6 11H5a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-8a1 1 0 0 0-1-1h-1" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   };
   const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -73,6 +75,14 @@
       btn.focus();
     }
 
+    function notifyNote() {
+      if (st.notify === false) return 'Off on every device';
+      if (!pushable()) return standalone() ? 'This device can’t show them' : 'Add Verdict to your Home Screen to get them';
+      if (Notification.permission === 'denied') return 'Blocked for Verdict in this device’s settings';
+      if (Notification.permission !== 'granted') return 'Not allowed on this device yet';
+      return 'On';
+    }
+
     function render() {
       const g = st.google, sl = st.slack;
       const sub = s => s ? `<small>${esc(s)}</small>` : '';
@@ -91,6 +101,10 @@
             ${ws.map(w => row('slack:' + w.team_id, ICON.slack, w.name, 'Slack', w.error)).join('')}
             ${add(ws.length ? '/auth/slack/start?another=1' : '/auth/slack/start', ICON.slack, ws.length ? 'Connect another workspace' : 'Connect Slack', sl.configured)}
           </div>
+          <h2>Notifications</h2>
+          <div class="conns">
+            <div class="conn ${st.notify !== false ? 'done' : ''}">${ICON.bell}<span><b>New cards</b><small>${esc(notifyNote())}</small></span><button type="button" class="switch" role="switch" aria-label="Notifications" aria-checked="${st.notify !== false}"><i></i></button></div>
+          </div>
           <p class="setup-error" role="alert" ${error ? '' : 'hidden'}>${esc(error)}</p>
         </div>
         <div class="acct-foot">
@@ -98,6 +112,18 @@
           <form method="post" action="/logout"><button class="setup-primary acct-out" type="submit">Sign out</button></form>
         </div>`;
       el.querySelector('.acct-close').onclick = close;
+      el.querySelector('.switch').onclick = async e => {
+        const b = e.currentTarget, on = b.getAttribute('aria-checked') !== 'true';
+        b.disabled = true; b.setAttribute('aria-checked', String(on));
+        try {
+          // turning it on is a tap, so this is where iOS lets us ask; a "no" still saves the choice for other devices
+          if (on && pushable() && Notification.permission !== 'denied') {
+            if (await Notification.requestPermission() === 'granted') await subscribe();
+          }
+          st.notify = (await call('/api/push/enabled', { on })).on; error = null;
+        } catch (_) { error = 'Couldn’t change notifications. Try again.'; }
+        render();
+      };
       el.querySelector('.acct-tut').onclick = async () => {
         close();
         if (!window.runTutorial) return;

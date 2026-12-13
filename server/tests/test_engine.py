@@ -96,6 +96,19 @@ def test_push_drops_gone_subscriptions(sim):
     assert sim.db.one('SELECT delivered FROM pushes ORDER BY id DESC')['delivered'] == 1
 
 
+def test_push_switched_off_delivers_nothing(sim):
+    sender = RecordingSender()
+    p = Push(sim.db, sender, sim.app.clock)
+    p.subscribe({'endpoint': 'https://push.example/ok', 'keys': {}})
+    card = {'id': 'cX', 'content': {'asker': 'Pat', 'title': 'Budget', 'summary': 'Approve it?'}}
+    p.enabled = False
+    p.notify(card, 'new')
+    assert sender.sent == [] and sim.db.one('SELECT delivered FROM pushes ORDER BY id DESC')['delivered'] == 0
+    p.enabled = True
+    p.notify(card, 'new')
+    assert len(sender.sent) == 1
+
+
 def test_full_day_runs_clean(sim):
     """Thursday Dec 10 08:00 to Friday 08:00 Central, ticking every 5 minutes, deciding every new card."""
     end = sim.now + D.timedelta(days=1)

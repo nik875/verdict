@@ -72,6 +72,15 @@ class Push:
     def public_key(self):
         return getattr(self.sender, 'public_key', None)
 
+    @property
+    def enabled(self) -> bool:
+        """The account panel's Notifications switch. Off: pushes are still logged, but none is delivered."""
+        return not self.db.get('push_off', False)
+
+    @enabled.setter
+    def enabled(self, on: bool):
+        self.db.put('push_off', not on)
+
     def subscribe(self, sub: dict):
         self.db.x('INSERT INTO push_subscriptions(endpoint, sub, created_ts) VALUES(?,?,?) '
                   'ON CONFLICT(endpoint) DO UPDATE SET sub=excluded.sub', (sub['endpoint'], json.dumps(sub),
@@ -86,7 +95,7 @@ class Push:
             title, body = f"Couldn't send · {c.get('title', '')}", c.get('error') or 'Tap to retry.'
         payload = {'title': title, 'body': body, 'card_id': card['id'], 'kind': kind, 'url': f"/?card={card['id']}"}
         delivered = 0
-        for s in self.db.all('SELECT * FROM push_subscriptions'):
+        for s in (self.db.all('SELECT * FROM push_subscriptions') if self.enabled else []):
             code = self.sender.send(json.loads(s['sub']), payload)
             if code in (404, 410):
                 self.db.x('DELETE FROM push_subscriptions WHERE endpoint=?', (s['endpoint'],))

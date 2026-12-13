@@ -86,7 +86,7 @@ def install_live(api: FastAPI, get_app, app_for=None) -> None:
         a, user = get_app(), user_of(request)
         done = progress(user)
         return {'mode': 'live', 'user': user, 'steps': {k: bool(done.get(k)) for k in STEPS},
-                **a.connections()}
+                'notify': a.push.enabled, **a.connections()}
 
     @api.post('/api/setup')
     def setup_step(body: Step, request: Request):

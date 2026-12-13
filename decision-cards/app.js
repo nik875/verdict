@@ -1351,6 +1351,7 @@ async function enablePush(btn) {
   try {
     if (await Notification.requestPermission() !== 'granted') return toast('Notifications are off');
     if (!await window.pushSubscribe()) return toast('Notifications aren’t set up yet');
+    await api('/api/push/enabled', { on: true });   // in case they were switched off in the account panel
     btn?.remove();
     toast('Notifications on');
   } catch (_) { toast('Couldn’t turn on notifications'); }
