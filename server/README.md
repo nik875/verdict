@@ -67,8 +67,9 @@ Dev mode (the simulation):
 - `SIM_START`: ISO start time of the simulated clock. Defaults to Thu Dec 10 2026, 08:00 Central.
   The clock is always paused: it moves only when the simulation panel steps it (`/api/sim/*`), so the model runs only
   for what you step into.
-- `JIT_BUFFER` (default 3): cards are framed just in time. The model runs only while fewer than this many cards are
-  open, oldest batch first, one batch per tick; the rest wait unframed. `0` frames every batch as it closes.
+- `JIT_BUFFER` (default 3): the deck cap. Every batch is framed as soon as it closes, newest first, with up to 8
+  conversations' model calls at once. New cards wait hidden (`queued`); the newest are shown while the deck has room.
+  The backlog from before install fills it only to one short of the cap, so new arrivals have room. `0`: no cap.
 - `PUSH=off`: no Web Push. Otherwise VAPID keys are created in `data/vapid`.
 - `SLACK_SIGNING_SECRET`: checks signatures on `/slack/events`.
 - `LLM=claude`: frame, route and voice go to the real model through `claude -p` (`app/claude_cli.py`), the same call

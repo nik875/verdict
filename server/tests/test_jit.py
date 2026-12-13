@@ -1,4 +1,7 @@
-"""Just-in-time framing: the model runs only while the deck has room, one batch per tick."""
+"""Deck cap: every batch is framed as soon as it closes (in parallel, newest first); the deck shows the newest cards,
+the backlog filling it only to one short of the cap."""
+import threading
+
 import pytest
 
 from app.engine import SimApp
@@ -6,18 +9,18 @@ from app.stubs.llm_stub import StubLLM
 
 from conftest import IDS, START, Sim
 
-BUF = 2
-MODEL = {'new', 'new_from_decided', 'no_ask', 'join_open', 'withdraw', 'absorb_later', 'absorb_dismissed',
-         'absorb_decided'}
+BUF = 3
 
 
 class Counting(StubLLM):
     def __init__(self):
         super().__init__()
         self.n = 0
+        self.lock = threading.Lock()
 
     def call(self, *a, **k):
-        self.n += 1
+        with self.lock:
+            self.n += 1
         return super().call(*a, **k)
 
 
@@ -25,71 +28,73 @@ def n_open(s):
     return s.db.one("SELECT COUNT(*) n FROM cards WHERE state='open'")['n']
 
 
-def settle(s, max_ticks=500):
-    """Tick on a still clock until a tick does nothing; return every log entry."""
-    out = []
-    for _ in range(max_ticks):
-        log = s.tick()['pipeline']
-        assert sum(e.get('action') in MODEL for e in log) <= 1     # one model batch per tick
-        if not log:
-            return out
-        out += log
-    raise AssertionError('did not settle')
+def n_live(s):
+    return s.db.one("SELECT COUNT(*) n FROM cards WHERE state IN ('open','queued')")['n']
 
 
 @pytest.fixture
 def jsim():
     s = Sim(SimApp(START, llm=Counting(), jit=BUF))
-    settle(s)
-    for i in range(BUF):                         # make sure the deck is full, whatever the backlog held
-        if n_open(s) < BUF:
-            user = IDS.user([IDS.other_name, IDS.both_name][i])
-            s.say(s.dm(user), f'Can you approve budget {i}?', user=user)
-            s.tick(120)
-            settle(s)
+    s.tick()
     return s
 
 
-def test_backlog_is_framed_only_up_to_the_buffer():
+def test_backlog_is_framed_in_one_tick_and_shown_newest_first_one_short_of_the_cap():
     eager = Sim(SimApp(START, llm=Counting()))
     eager.tick()
-    jit = Sim(SimApp(START, llm=Counting(), jit=BUF))
-    settle(jit)
-    assert n_open(jit) == min(BUF, n_open(eager))
-    assert jit.app.llm.n <= eager.app.llm.n
-    if n_open(eager) > BUF:
-        assert jit.app.llm.n < eager.app.llm.n
-        assert jit.db.one('SELECT COUNT(*) n FROM messages WHERE handled=0')['n'] > 0   # the rest waits
+    s = Sim(SimApp(START, llm=Counting(), jit=BUF))
+    s.tick()
+    assert s.app.llm.n > 0                                      # all of the backlog is framed in the first tick:
+    assert s.db.one('SELECT COUNT(*) n FROM messages WHERE handled=0 AND ts<?', (s.db.get('install_ts'),))['n'] == 0
+    assert abs(n_live(s) - n_open(eager)) <= 1                  # about the same cards (newest-first routes a little
+                                                                #  differently from oldest-first)
+    assert n_open(s) == min(BUF - 1, n_live(s))                 # the backlog leaves room for what comes next
+    if n_live(s) > n_open(s):
+        newest_hidden = s.db.one("SELECT MAX(updated_ts) t FROM cards WHERE state='queued'")['t']
+        oldest_shown = s.db.one("SELECT MIN(updated_ts) t FROM cards WHERE state='open'")['t']
+        assert oldest_shown >= newest_hidden
 
 
-def test_new_ask_waits_while_the_deck_is_full_then_frames_when_there_is_room(jsim):
-    assert n_open(jsim) >= BUF
+def test_a_new_ask_after_install_takes_the_last_slot(jsim):
+    if n_live(jsim) < BUF - 1:
+        pytest.skip('the backlog does not fill the deck')
     ch = jsim.dm()
     jsim.say(ch, 'Can you sign the vendor contract?')
     jsim.tick(120)
+    assert n_open(jsim) == BUF
+    assert [c['state'] for c in jsim.cards(ch)] == ['open']
+
+
+def test_a_new_ask_on_a_full_deck_is_framed_at_once_and_shown_when_there_is_room(jsim):
+    for i in range(BUF):                                        # fill the deck with fresh asks
+        user = IDS.user([IDS.other_name, IDS.both_name, IDS.quiet_name][i])
+        jsim.say(jsim.dm(user), f'Can you approve budget {i}?', user=user)
+        jsim.tick(120)
+    assert n_open(jsim) == BUF
+    ch = jsim.dm()
+    jsim.say(ch, 'Can you sign the vendor contract?')
     calls = jsim.app.llm.n
-    settle(jsim)
-    assert jsim.app.llm.n == calls and not jsim.cards(ch)            # no model call, no card
-    for c in jsim.cards(state='open'):
-        jsim.actions.dismiss(c['id'])
-    settle(jsim)
-    assert 0 < n_open(jsim) <= BUF
-    assert jsim.app.llm.n > calls
+    jsim.tick(120)
+    assert jsim.app.llm.n > calls                               # framed now, not when the deck has room
+    assert [c['state'] for c in jsim.cards(ch)] == ['queued']
+    calls = jsim.app.llm.n
+    newest = jsim.db.one("SELECT id FROM cards WHERE state='open' ORDER BY updated_ts DESC")['id']
+    jsim.actions.dismiss(newest)
+    jsim.tick()
+    assert jsim.app.llm.n == calls                              # promotion is free
+    assert [c['state'] for c in jsim.cards(ch)] == ['open']
+    assert any(p['kind'] == 'new' and p['card_id'] == jsim.cards(ch)[0]['id'] for p in jsim.pushes())
 
 
-def test_waiting_ask_that_chris_answers_is_dropped_unframed(jsim):
+def test_chris_answering_decides_a_queued_card(jsim):
+    for i in range(BUF):
+        user = IDS.user([IDS.other_name, IDS.both_name, IDS.quiet_name][i])
+        jsim.say(jsim.dm(user), f'Can you approve budget {i}?', user=user)
+        jsim.tick(120)
     ch = jsim.dm()
     jsim.say(ch, 'Can you approve the offsite venue?')
     jsim.tick(120)
-    settle(jsim)
+    assert [c['state'] for c in jsim.cards(ch)] == ['queued']
     jsim.chris_says(ch, 'yes go ahead')
-    calls = jsim.app.llm.n
-    log = jsim.tick(5)['pipeline'] + settle(jsim)
-    assert any(e.get('action') == 'answered_unframed' for e in log)
-    assert jsim.app.llm.n == calls
-    for c in jsim.cards(state='open'):
-        jsim.actions.dismiss(c['id'])
-    log += settle(jsim)
-    assert not jsim.cards(ch)
-    assert jsim.db.one('SELECT COUNT(*) n FROM messages WHERE conv_id=? AND handled=0',
-                       (jsim.app.conn.slack['slack:equistamp'].conv_id(ch),))['n'] == 0
+    jsim.tick(5)
+    assert [c['state'] for c in jsim.cards(ch)] == ['decided']

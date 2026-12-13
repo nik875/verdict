@@ -76,7 +76,7 @@ class Engine:
 
     def expire(self, now: D.datetime) -> int:
         cut = iso(now - D.timedelta(days=EXPIRE_D))
-        return self.db.x("UPDATE cards SET state='expired', closed_ts=?, updated_ts=? WHERE state='open' AND opened_ts<?",
+        return self.db.x("UPDATE cards SET state='expired', closed_ts=?, updated_ts=? WHERE state IN ('open','queued') AND opened_ts<?",
                          (iso(now), iso(now), cut)).rowcount
 
     def resurface(self, now: D.datetime) -> list[str]:

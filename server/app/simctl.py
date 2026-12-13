@@ -104,8 +104,8 @@ class SimControls:
         if pend:
             close = iso(parse(pend) + D.timedelta(seconds=BATCH_S + 1))
             if close > n: cands.append(close)
-            elif not a.engine.pipeline.jit or self._open_n() < a.engine.pipeline.jit:
-                cands.append(iso(now + D.timedelta(seconds=1)))   # closed batches waiting and the deck has room
+            else:
+                cands.append(iso(now + D.timedelta(seconds=1)))   # closed batches waiting
         for q in ("SELECT MIN(execute_after) t FROM outbox WHERE status='pending'",
                   "SELECT MIN(execute_after) t FROM decisions WHERE status='pending'",
                   "SELECT MIN(later_start) t FROM cards WHERE state='later'"):

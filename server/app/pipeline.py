@@ -9,11 +9,13 @@ For each conversation with unhandled messages, in time order:
   card (re-framed, or withdrawn if nothing is left for Chris), is absorbed by a Later, dismissed, decided or withdrawn
   card, or is framed as a new card.
 
-Just in time (`jit=N`, what the server runs): batching, Chris's own replies and the free prefilter happen every tick,
-but the model (route and frame) is called only while fewer than N cards are open, oldest closed batch first, at most
-one batch per tick so the engine lock is released between calls. Batches wait, unframed, until the deck needs them.
-A waiting batch that Chris answers himself is dropped without a model call, and one older than 7 days is dropped as
-stale. `jit=None` frames every batch as soon as it closes (the eval's behaviour, and what the tests use).
+Deck cap (`jit=N`, what the server runs): every closed batch is routed and framed as soon as it closes, newest first,
+with up to PARALLEL conversations' model calls in flight at once (one conversation's batches run in order, newest
+first). New cards start `queued`, hidden from the deck. After each tick the newest queued cards are promoted to `open`
+while the deck has room: cards from before install fill it only to N-1, so the backlog leaves room for what arrives
+next, and later cards fill it to N. Promotion is free, so clearing a card brings in the next one at once. Chris's own
+reply decides open and queued cards alike. A batch older than 7 days is dropped as stale. `jit=None` opens every card
+as soon as it is framed (the eval's behaviour, and what most tests use).
 
 Times inside the pipeline are message times, not the wall clock, so a simulation that jumps ahead by hours produces
 the same cards as one that plays in real time.
@@ -23,6 +25,7 @@ from __future__ import annotations
 import datetime as D
 import hashlib
 import json
+from concurrent.futures import ThreadPoolExecutor
 
 from . import contract as C
 from .recipients import card_context, resolve_all
@@ -32,7 +35,9 @@ BATCH_S = 60
 WINDOW_D = 7
 CONTEXT_N = 12
 FRAME_MAX = 25
+PARALLEL = 8          # conversations whose model calls run at once
 MUTED = ('later', 'dismissed')
+LIVE = ('open', 'queued')   # a card still waiting on Chris, shown or not
 SOURCE_LABEL = {'slack': 'Slack', 'email': 'Email'}
 
 
@@ -63,7 +68,7 @@ def route_input(db, cands: list[dict], before: list[dict], batch: list[dict]) ->
     lines = ['RECENT CARDS IN THIS CONVERSATION:']
     for c in cands:
         v = c['content']
-        state = 'open' if c['state'] in MUTED else c['state']   # the router knows open / decided / withdrawn
+        state = 'open' if c['state'] in MUTED + LIVE else c['state']   # the router knows open / decided / withdrawn
         lines.append(f"- id={c['id']} opened={local(parse(c['opened_ts'])).strftime('%Y-%m-%dT%H:%M')} state={state} "
                      f"title=\"{v['title']}\"")
         lines.append(f"  summary: {v['summary']}")
@@ -186,7 +191,7 @@ class Pipeline:
             if m['is_chris']:
                 if not m['app_sent']:
                     n = self.db.x("UPDATE cards SET state='decided', decided_by=?, closed_ts=?, updated_ts=? "
-                                  "WHERE conv_id=? AND state='open'", (m['id'], m['ts'], m['ts'], conv_id)).rowcount
+                                  "WHERE conv_id=? AND state IN ('open','queued')", (m['id'], m['ts'], m['ts'], conv_id)).rowcount
                     if n:
                         log.append({'action': 'decided_outside', 'conv': conv_id, 'by': m['id'], 'n': n})
                 self.db.x('UPDATE messages SET handled=1 WHERE id=?', (m['id'],))
@@ -225,7 +230,7 @@ class Pipeline:
                                     'action': 'answered_unframed', 'by': m['id']})
                     out = []
                     n = self.db.x("UPDATE cards SET state='decided', decided_by=?, closed_ts=?, updated_ts=? "
-                                  "WHERE conv_id=? AND state='open'", (m['id'], m['ts'], m['ts'], conv_id)).rowcount
+                                  "WHERE conv_id=? AND state IN ('open','queued')", (m['id'], m['ts'], m['ts'], conv_id)).rowcount
                     if n:
                         log.append({'action': 'decided_outside', 'conv': conv_id, 'by': m['id'], 'n': n})
                 self._mark([m])
@@ -242,28 +247,48 @@ class Pipeline:
         return out
 
     def process_jit(self, now: D.datetime) -> list[dict]:
-        log, ready = [], []
-        for conv_id in [r['conv_id'] for r in self.db.all('SELECT DISTINCT conv_id FROM messages WHERE handled=0')]:
-            ready += [(b[-1]['ts'], conv_id, b) for b in self._closed_batches(conv_id, now, log)]
-        ready.sort(key=lambda x: (x[0], x[1]))
+        log, work = [], []
         stale = iso(now - D.timedelta(days=WINDOW_D))
-        waiting = set()   # conversations with an earlier batch still waiting: keep their order
-        used = False
-        for at, conv_id, batch in ready:
-            if conv_id in waiting:
+        for conv_id in [r['conv_id'] for r in self.db.all('SELECT DISTINCT conv_id FROM messages WHERE handled=0')]:
+            fresh = []
+            for b in self._closed_batches(conv_id, now, log):
+                if b[-1]['ts'] < stale:
+                    self._mark(b)
+                    log.append({'conv': conv_id, 'batch': [x['id'] for x in b], 'ts': b[-1]['ts'], 'action': 'stale'})
+                else:
+                    fresh.append(b)
+            if fresh:
+                work.append((fresh[-1][-1]['ts'], conv_id, fresh[::-1]))   # newest batch first
+        work.sort(key=lambda w: (w[0], w[1]), reverse=True)                 # newest conversation first
+
+        def run(w):
+            out = []
+            for b in w[2]:
+                out.append(self.handle_batch(w[1], b))
+                self._mark(b)
+            return out
+        if len(work) > 1:
+            with ThreadPoolExecutor(max_workers=PARALLEL) as ex:
+                for out in ex.map(run, work):
+                    log += out
+        else:
+            for w in work:
+                log += run(w)
+        return log + self.promote()
+
+    def promote(self) -> list[dict]:
+        """Open the newest queued cards while the deck has room; cards from before install stop one short."""
+        install = self.db.get('install_ts')
+        n_open = self.db.one("SELECT COUNT(*) n FROM cards WHERE state='open'")['n']
+        log = []
+        for c in self.db.all("SELECT id, updated_ts FROM cards WHERE state='queued' ORDER BY updated_ts DESC, id"):
+            backlog = install is not None and parse(c['updated_ts']) < parse(install)
+            if n_open >= (max(1, self.jit - 1) if backlog else self.jit):
                 continue
-            if at < stale:
-                self._mark(batch)
-                log.append({'conv': conv_id, 'batch': [b['id'] for b in batch], 'ts': at, 'action': 'stale'})
-                continue
-            if eligible(self.db, batch, self._cands(conv_id, at)):   # needs the model
-                n_open = self.db.one("SELECT COUNT(*) n FROM cards WHERE state='open'")['n']
-                if used or n_open >= self.jit:
-                    waiting.add(conv_id)
-                    continue
-                used = True
-            log.append(self.handle_batch(conv_id, batch))
-            self._mark(batch)
+            self.db.x("UPDATE cards SET state='open' WHERE id=?", (c['id'],))
+            self.push.notify(load_card(self.db, c['id']), 'new')
+            n_open += 1
+            log.append({'action': 'promote', 'card': c['id'], 'backlog': backlog})
         return log
 
     def _cands(self, conv_id: str, at: str) -> list[dict]:
@@ -288,13 +313,14 @@ class Pipeline:
              if cands else {'match': 'none', 'needs_new_decision': False, 'reason': ''})
         target = next((c for c in cands if c['id'] == r.get('match')), None)
         entry['route'] = r
-        if target and target['state'] == 'open':
+        if target and target['state'] in LIVE:
             self._link(target['id'], batch, 0)
             res = self.reframe(target, at)
             if res == 'withdrawn':
                 return dict(entry, action='withdraw', card=target['id'])
             card = load_card(db, target['id'])
-            if card['last_push_ts'] is None or at_dt - parse(card['last_push_ts']) >= D.timedelta(days=1):
+            if card['state'] == 'open' and (card['last_push_ts'] is None
+                                            or at_dt - parse(card['last_push_ts']) >= D.timedelta(days=1)):
                 db.x('UPDATE cards SET last_push_ts=? WHERE id=?', (at, card['id']))
                 self.push.notify(card, 'update')
             return dict(entry, action='join_open', card=target['id'])
@@ -312,8 +338,10 @@ class Pipeline:
         cid = 'c' + hashlib.sha1(f"{conv_id}|{batch[0]['id']}".encode()).hexdigest()[:10]
         content = self.build_content(cid, conv_id, out['card'], batch)
         db.x('INSERT INTO cards(id, conv_id, state, content, opened_ts, updated_ts, last_push_ts, from_card) '
-             "VALUES(?,?,'open',?,?,?,?,?)",
-             (cid, conv_id, json.dumps(content), batch[0]['ts'], at, at, target['id'] if target else None))
+             "VALUES(?,?,?,?,?,?,?,?)",
+             (cid, conv_id, 'queued' if self.jit else 'open', json.dumps(content), batch[0]['ts'], at, at,
+              target['id'] if target else None))
         self._link(cid, batch, 1)
-        self.push.notify(load_card(db, cid), 'new')
+        if not self.jit:
+            self.push.notify(load_card(db, cid), 'new')   # a queued card is announced when it is promoted
         return dict(entry, action='new_from_decided' if target else 'new', card=cid)
