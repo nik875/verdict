@@ -271,7 +271,7 @@ def create_app(sim=None, ticker: bool = True, signing_secret: str | None = None,
             s.engine.poll_soon()
         with s.engine.lock:
             rows = s.db.all("SELECT id FROM cards WHERE state='open' ORDER BY opened_ts")
-            cards = [ui_card(load_card(s.db, r['id'])) for r in rows]
+            cards = [ui_card(load_card(s.db, r['id']), s.conn.scheduling) for r in rows]
             # live: still reading a new account, or messages are waiting for the pipeline, so "caught up" would be early
             working = s.engine.inbox is not None and (
                 s.db.one('SELECT 1 FROM messages WHERE handled=0 LIMIT 1') is not None
@@ -279,11 +279,12 @@ def create_app(sim=None, ticker: bool = True, signing_secret: str | None = None,
             # every message to Chris the app has read since it was installed (the end screen's "messages processed")
             processed = s.db.one('SELECT COUNT(*) AS n FROM messages WHERE is_chris=0 AND handled=1')['n']
         return {'now': iso(s.clock.now()), 'now_local': local(s.clock.now()).isoformat(timespec='minutes'),
-                'cards': cards, 'working': working, 'processed': processed}
+                'cards': cards, 'working': working, 'processed': processed,
+                'scheduling': s.conn.scheduling}   # no calendar: no Schedule screen, Later only brings a card back
 
     @api.get('/api/cards/{cid}')
     def card(cid: str):
-        return ui_card(card_or_404(cid))
+        return ui_card(card_or_404(cid), S().conn.scheduling)
 
     @api.post('/api/cards/{cid}/decide')
     def decide(cid: str, body: Decide):

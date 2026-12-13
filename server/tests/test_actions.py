@@ -277,7 +277,11 @@ def test_bot_mode_hands_dm_replies_to_chris(sim):
     conversation and nothing is posted."""
     ch, c = _ask(sim)
     sa = sim.engine.conn.slack[EQ]
-    sa.bot = object()   # any bot client: this send must never reach it
+    class Bot:   # it says who it is, and nothing may be sent through it
+        def call(self, method, **p):
+            assert method == 'auth.test', f'the bot was asked to {method}'
+            return {'ok': True, 'user_id': 'UVERDICTBOT'}
+    sa.bot = Bot()
     r = sim.actions.decide(c['id'], 'left')
     (a,) = r['actions']
     assert a['handoff'] == f'https://{sa.domain}.slack.com/archives/{ch}' and a['what'] == 'Yes, go ahead.'

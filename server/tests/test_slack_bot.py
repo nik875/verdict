@@ -11,7 +11,7 @@ from app.stubs.llm_stub import StubLLM
 
 pytestmark = pytest.mark.no_data
 ME = 'U1'
-CHANNELS = {'DANN': {'is_im': True, 'user': 'U2'}, 'CGEN': {'is_channel': True, 'name': 'general'},
+CHANNELS = {'DANN': {'is_im': True, 'user': 'U2'}, 'DBOT': {'is_im': True, 'user': 'UBOT'}, 'CGEN': {'is_channel': True, 'name': 'general'},
             'CSECRET': {'is_channel': True, 'is_private': True, 'name': 'secret'}, 'GMPIM': {'is_mpim': True}}
 
 
@@ -75,7 +75,8 @@ def test_handoff_only_where_the_bot_cannot_post(tmp_path, monkeypatch):
     sa = make(tmp_path, monkeypatch).conn.slack['slack:T1']
     assert sa.handoff_url({'channel': 'CGEN'}) is None
     assert sa.handoff_url({'channel': 'CGEN', 'thread_ts': '1.5'}) is None
-    assert sa.handoff_url({'channel': 'DANN'}) == 'https://eq.slack.com/archives/DANN'
+    assert sa.handoff_url({'channel': 'DANN'}) == 'https://eq.slack.com/archives/DANN'   # the bot isn't in it
+    assert sa.handoff_url({'channel': 'DBOT'}) is None                                    # its own DM: it posts
     assert sa.handoff_url({'channel': 'CSECRET', 'thread_ts': '1.5'}) == \
         'https://eq.slack.com/archives/CSECRET/p15?thread_ts=1.5&cid=CSECRET'
     assert sa.handoff_url({'channel': 'GMPIM'}).startswith('https://eq.slack.com/archives/GMPIM')
@@ -96,6 +97,13 @@ def test_bot_posts_public_replies_never_the_user_token(tmp_path, monkeypatch):
     assert method == 'chat.postMessage' and p['channel'] == 'CGEN' and p['thread_ts'] == '1.5'
     assert p['text'].startswith('*Chris:* Friday works.')
     assert Slack.made['xoxp-1'].sent == []
+
+
+def test_bot_posts_into_its_own_dm(tmp_path, monkeypatch):
+    a = make(tmp_path, monkeypatch)
+    r = execute(a, {'type': 'slack', 'account': 'slack:T1', 'channel': 'DBOT'})
+    assert r['status'] == 'sent' and r['platform_id'] == 'slack:T1:DBOT:2.0'
+    assert [m for m, _ in Slack.made['xoxb-1'].sent] == ['chat.postMessage'] and Slack.made['xoxp-1'].sent == []
 
 
 def test_handed_off_sends_nothing_and_finishes(tmp_path, monkeypatch):

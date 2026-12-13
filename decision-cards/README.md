@@ -45,7 +45,8 @@ prints. HTTPS is needed for the mic, notifications and "Add to Home Screen".
   - ✕ on a proposal card throws it away and returns to the card underneath.
 - **Dismiss** (top of the decision face only) handles it yourself. Nothing is sent, the messages stay unread, and the
   card doesn't come back.
-- **Remind me** (top of the decision face only) turns the card over to a calendar-block screen. Its defaults follow the
+- **Remind me** (top of the decision face only) turns the card over to a calendar-block screen (with no calendar
+  connected, `/api/deck` says `scheduling: false`: the same screen picks a time and the card just comes back then). Its defaults follow the
   "Later" section of `../APP-SPEC.md`:
   - **Length:** 5 minutes for a deferred decision (20 for a call, 10 otherwise).
   - **When:** 1 day after the ask arrived, near the same time of day. A sooner hard deadline wins.

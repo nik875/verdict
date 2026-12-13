@@ -52,7 +52,9 @@ def ui_proposal(p: dict) -> dict:
             'blocked': [a['blocked'] for a in acts if a.get('blocked')], 'clarify': p.get('clarify')}
 
 
-def ui_card(card: dict) -> dict:
+def ui_card(card: dict, scheduling: bool = True) -> dict:
+    """scheduling=False (no calendar connected): a card framed with a calendar action offers no options, since one of
+    them can't be carried out; Chris says or types what he wants instead."""
     c = card['content']
     src = c['source']
     ch = 'email' if src['platform'] == 'Email' else 'slack'
@@ -60,6 +62,8 @@ def ui_card(card: dict) -> dict:
     ask = parse(c.get('ask_ts') or card['opened_ts'])
     # none: Chris says or types his own answer; a withdrawn card suggests nothing, as nothing is left to answer
     opts = c['options'] if len(c.get('options') or []) == 2 and card['state'] != 'withdrawn' else None
+    if opts and not scheduling and any(a.get('verb') == 'calendar' for o in opts for a in o['actions']):
+        opts = None
     reply_to = c.get('asker') if src.get('conv_type') in ('dm', 'email') else src['chat']
     return {
         'id': card['id'], 'state': card['state'], 'version': card['versions'],

@@ -144,11 +144,15 @@ def run(env=os.environ, http: httpx.Client | None = None, out=print, claude_call
         line('ok' if good else 'FAIL', name, why)
 
     if env.get('GOOGLE') == 'off':
-        line('ok', 'Google', 'off (GOOGLE=off): Slack only')
+        line('ok', 'Google', 'off (GOOGLE=off): Slack only, no email')
+        line('ok', 'Scheduling', 'off (no Google Calendar): cards offer no calendar actions or "Set aside time", and '
+             'Remind me only brings a card back at the time picked, with no calendar event')
     else:
         oauth('Google', 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', check_google, 'google')
         if not env.get('GOOGLE_LOGIN_HINT'):
             line('warn', 'GOOGLE_LOGIN_HINT', "not set: Google's screen won't preselect Chris's address")
+        line('ok', 'Scheduling', 'on for an account once it connects Google; off (no calendar actions, Remind me '
+             'without a calendar event) until then')
     oauth('Slack', 'SLACK_CLIENT_ID', 'SLACK_CLIENT_SECRET', check_slack, 'slack')
     line('ok' if env.get('SLACK_SIGNING_SECRET') else 'FAIL', 'SLACK_SIGNING_SECRET',
          'set' if env.get('SLACK_SIGNING_SECRET') else 'not set: /slack/events refuses every event (no live Slack)')

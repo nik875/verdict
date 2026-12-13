@@ -2,7 +2,8 @@
 
 - decide: one of the two options, or a voice/keyboard proposal. Placeholders must be filled, every action must resolve
   to a real destination, and the sends wait in the outbox for an undo window before they go.
-- undo, dismiss, revise (voice or keyboard -> proposal), later (calendar block, optional acknowledgement).
+- undo, dismiss, revise (voice or keyboard -> proposal), later (a calendar block, or with no Google just a time the
+  card comes back; optional acknowledgement).
 - process_outbox: executes due rows, then finishes each decision: read state on success, a visible failure otherwise.
 
 Every agent-sent message ends with TAG, added here, so the text Chris approved is exactly the text that goes out.
@@ -18,7 +19,7 @@ import uuid
 from . import contract as C
 from . import later as L
 from .pipeline import card_messages, fmt, load_card, people_line
-from .recipients import card_context, resolve, resolve_all
+from .recipients import NO_SCHEDULING_NOTE, card_context, resolve, resolve_all
 from .live.guard import Withheld
 from .timeutil import iso, local, parse
 
@@ -86,7 +87,7 @@ class Actions:
                 # withdrawn while Chris looked at it: do nothing, and give the phone the card as it is now, with what
                 # resolved it. He can still say or type something to do, which goes through as a proposal.
                 from .ui import ui_card
-                raise ActionError(409, {'withdrawn': ui_card(c)})
+                raise ActionError(409, {'withdrawn': ui_card(c, self.conn.scheduling)})
             # handled already (another tab or device, the undo window): the phone drops it from the deck
             raise ActionError(409, {'closed': c['state']})
         return c
@@ -256,6 +257,8 @@ class Actions:
         msgs = card_messages(self.db, card['id'])[-12:]
         lines += ['', 'CONVERSATION:'] + [fmt(m) for m in msgs]
         lines += self._chat_lines(card['id'])
+        if not self.conn.scheduling:
+            lines += ['', NO_SCHEDULING_NOTE]
         lines += ['', 'TRANSCRIPT:', transcript.strip()]
         return '\n'.join(lines)
 
@@ -332,6 +335,8 @@ class Actions:
                 lines += ['', 'ELSEWHERE:'] + [f"({m['conv_title']}) {fmt(m, 500)}" for m in other]
             lines += ['', 'PEOPLE:'] + [people_line(self.db, n, first) for n in senders]
         lines += self._chat_lines(card['id'])
+        if not self.conn.scheduling:
+            lines += ['', NO_SCHEDULING_NOTE]
         lines += ['', 'QUESTION:', question.strip()]
         return '\n'.join(lines)
 
@@ -358,7 +363,10 @@ class Actions:
         return f"{c['summary']}\n\nOptions:\n{opts}\n\n{link}\n\nAdded by decision app · card {card['id']}"
 
     def later(self, card_id: str, start: str, minutes: int, ack: bool = False, ack_text: str | None = None) -> dict:
+        """Put the card off until `start`. With a calendar it is a ◆ block there; without one (no Google) nothing is
+        written anywhere: the card just comes back at that time."""
         card = self._card(card_id)
+        block = self.conn.scheduling
         s = parse(start)
         e = s + D.timedelta(minutes=int(minutes))
         now = self._now()
@@ -379,17 +387,20 @@ class Actions:
             if not ack_action['text'] or ack_action.get('blocked'):
                 raise ActionError(409, {'blocked': [ack_action.get('blocked') or 'empty acknowledgement']})
         with self.db.tx() as db:
+            # no block and no acknowledgement: nothing to execute, so it is done at once (resurface waits for pending)
+            status = 'pending' if block or ack_action else 'done'
             db.x("INSERT INTO decisions(id, card_id, choice, label, status, created_ts, execute_after) "
-                 "VALUES(?,?,'later',?, 'pending', ?, ?)", (did, card_id, target['title'], iso(now), iso(now)))
-            db.x("INSERT INTO outbox(decision_id, card_id, kind, target, text, execute_after) VALUES(?,?,'calendar',?,?,?)",
-                 (did, card_id, json.dumps(target), target['title'], iso(now)))
+                 "VALUES(?,?,'later',?, ?, ?, ?)", (did, card_id, target['title'], status, iso(now), iso(now)))
+            if block:
+                db.x("INSERT INTO outbox(decision_id, card_id, kind, target, text, execute_after) "
+                     "VALUES(?,?,'calendar',?,?,?)", (did, card_id, json.dumps(target), target['title'], iso(now)))
             if ack_action:
                 db.x("INSERT INTO outbox(decision_id, card_id, kind, target, text, execute_after) VALUES(?,?,'send',?,?,?)",
                      (did, card_id, json.dumps(dict(ack_action['target'], who=ack_action['who'],
                                                     verb=ack_action['verb'])), with_tag(ack_action['text']), iso(now)))
             db.x("UPDATE cards SET state='later', later_start=?, later_end=?, updated_ts=? WHERE id=?",
                  (iso(s), iso(e), iso(now), card_id))
-        return {'decision_id': did, 'start': iso(s), 'end': iso(e)}
+        return {'decision_id': did, 'start': iso(s), 'end': iso(e), 'calendar': block}
 
     # ---- executor ----------------------------------------------------------------------------------------------------
     def process_outbox(self) -> int:

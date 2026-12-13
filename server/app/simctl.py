@@ -151,7 +151,7 @@ class SimControls:
                     close = parse(at) + D.timedelta(seconds=BATCH_S)
                     a.db.x("UPDATE messages SET text='', purged=1 WHERE purged=0 AND ts<?",
                            (iso(close - D.timedelta(days=PURGE_D)),))
-                    user = frame_input(a.db, b[-FRAME_MAX:])
+                    user = frame_input(a.db, b[-FRAME_MAX:], scheduling=a.conn.scheduling)
                     slots.acquire()
                     if stop():
                         slots.release()

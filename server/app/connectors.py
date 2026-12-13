@@ -80,7 +80,8 @@ class SlackAccount:
     def handoff_url(self, target: dict) -> str | None:
         """With a bot (SLACK_SEND=bot): None if the bot can post this reply (a public channel, or a thread in one),
         else the link that opens the conversation in Slack so Chris sends it himself (DMs, group DMs, private
-        channels: a bot can't post into those). Without a bot, None: everything is sent as Chris."""
+        channels: a bot isn't in those). The one DM it is in, its own with Chris, it posts into. Without a bot, None:
+        everything is sent as Chris."""
         if self.bot is None:
             return None
         ch = target.get('channel')
@@ -88,12 +89,28 @@ class SlackAccount:
             c = self.channel(ch)
             if not (ch.startswith('D') or c.get('is_im') or c.get('is_mpim') or c.get('is_private')):
                 return None
+            if (ch.startswith('D') or c.get('is_im')) and c.get('user') and c['user'] == self.bot_user:
+                return None   # the bot's own DM with Chris (im:write): it posts there like anywhere public
             base = f'https://{self.domain}.slack.com/archives/{ch}'
             t = target.get('thread_ts')
             return f"{base}/p{t.replace('.', '')}?thread_ts={t}&cid={ch}" if t else base
         if target.get('user'):
             return f"slack://user?team={self.team_id}&id={target['user']}"
         return f'slack://open?team={self.team_id}'
+
+    @property
+    def bot_user(self) -> str | None:
+        """The Verdict bot's own user id (auth.test on its token), or None without a bot or if Slack can't say (then a
+        DM is handed off, the safe side). Kept once known."""
+        if self.bot is None:
+            return None
+        if getattr(self, '_bot_user', None) is None:
+            try:
+                r = self.bot.call('auth.test')
+            except Exception:  # noqa: BLE001 - unknown: hand off rather than post where it may not reach
+                return None
+            self._bot_user = r.get('user_id') if r.get('ok') else None
+        return self._bot_user
 
     def conv_id(self, channel: str) -> str:
         return f'slack:{self.team_id}:{channel}'
@@ -133,6 +150,12 @@ class Connectors:
         self.google = client
         self.email_account = f'email:{email}'
         self.chris_email = email
+
+    @property
+    def scheduling(self) -> bool:
+        """Can Verdict put anything on Chris's calendar? Only with Google connected (GOOGLE=off never connects it):
+        without it there are no calendar actions, no time picker for a reply, and Later only brings a card back."""
+        return self.google is not None
 
     def slack_by_team(self, team_id: str) -> SlackAccount | None:
         return next((s for s in self.slack.values() if s.team_id == team_id), None)

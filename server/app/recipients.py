@@ -15,6 +15,11 @@ from __future__ import annotations
 import json
 import re
 
+NO_SCHEDULING = "Scheduling is off: no Google Calendar is connected"
+NO_SCHEDULING_NOTE = ("SCHEDULING IS OFF: Chris has no calendar connected (no Google). Never use the `calendar` verb, never "
+                      "suggest blocking or setting aside time, and never use the `[time]` placeholder: there is no "
+                      "time picker. For a request for his time, reply with a message only (for example, ask them to "
+                      "propose times, or offer a day in words).")
 CONNECTED_VERBS = {'slack', 'email', 'calendar'}
 VERB_LABEL = {'slack': 'Slack', 'email': 'Email', 'calendar': 'Calendar', 'discord': 'Discord',
               'whatsapp': 'WhatsApp', 'linkedin': 'LinkedIn', 'x': 'X'}
@@ -69,6 +74,8 @@ def resolve(db, conn, ctx: dict, action: dict) -> dict:
     if verb not in CONNECTED_VERBS:
         return dict(out, blocked=f"{VERB_LABEL.get(verb, verb)} isn't connected yet")
     if verb == 'calendar':
+        if not conn.google:
+            return dict(out, who='You', blocked=NO_SCHEDULING)
         return dict(out, who='You', target={'type': 'calendar'})
     n = norm(to)
     if verb == 'slack':

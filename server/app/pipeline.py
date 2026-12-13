@@ -31,7 +31,7 @@ from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import quote
 
 from . import contract as C
-from .recipients import card_context, resolve_all
+from .recipients import NO_SCHEDULING_NOTE, card_context, resolve_all
 from .timeutil import iso, local, local_midnight, parse
 
 BATCH_S = 60
@@ -60,7 +60,7 @@ def fmt(m: dict, limit: int = 1500) -> str:
     return f"[{m['id']}] {local(parse(m['ts'])).strftime('%Y-%m-%d %H:%M')} {who}: {body}"
 
 
-def frame_input(db, msgs: list[dict], existing: dict | None = None) -> str:
+def frame_input(db, msgs: list[dict], existing: dict | None = None, scheduling: bool = True) -> str:
     m0, last = msgs[0], msgs[-1]
     src = 'email' if m0['source'] == 'email' else f"{m0['source']} {m0['conv_type']}"
     parts = [f"Current time (Chris reviewing): {local(parse(last['ts'])).strftime('%Y-%m-%d %H:%M')} Central",
@@ -73,6 +73,8 @@ def frame_input(db, msgs: list[dict], existing: dict | None = None) -> str:
     people = [people_line(db, name, m0['ts']) for name in dict.fromkeys(m['sender'] for m in msgs if not m['is_chris'])]
     if people:
         parts += ['', 'PEOPLE IN THE BURST (from Chris\'s message history, for how to refer to them):'] + people
+    if not scheduling:
+        parts += ['', NO_SCHEDULING_NOTE]
     s = '\n'.join(parts)
     if existing:
         s += f"\n\nEXISTING CARD (already shown to Chris): {existing['title']} — {existing['summary']}"
@@ -207,7 +209,7 @@ class Pipeline:
     def _frame(self, msgs, existing=None, user: str | None = None) -> dict:
         """Write the card, have a second model read it without the messages, and revise once on what it couldn't follow.
         `user`: the frame input, when the caller built it already (the simulation's look-ahead)."""
-        user = user or frame_input(self.db, msgs[-FRAME_MAX:], existing)
+        user = user or frame_input(self.db, msgs[-FRAME_MAX:], existing, scheduling=self._scheduling())
         out = self.llm.call(C.FRAME_SYSTEM, user, C.FRAME_SCHEMA, model=self.frame_model)
         convo = user   # every follow-up appends to this, so the cached prefix holds
         card = out.get('card') if out.get('is_ask') else None
@@ -253,16 +255,20 @@ class Pipeline:
             card['options'] = []
         return out
 
+    def _scheduling(self) -> bool:
+        return self.conn is None or self.conn.scheduling
+
     def _blocked(self, card: dict, ctx: dict) -> list[str]:
         """Why any of the card's suggested sends can't go: an unknown person or chat, a service not connected, or a blank
-        left for Chris to fill in (only `[time]` is allowed: the app's time picker fills it)."""
+        left for Chris to fill in (only `[time]` is allowed, and only with a calendar: the app's time picker fills it)."""
         out = []
+        ok = {'[time]'} if self._scheduling() else set()
         for o in card.get('options') or []:
             name = o.get('short') or o.get('label')
             for a in resolve_all(self.db, self.conn, ctx, o.get('actions') or []):
                 if a.get('blocked'):
                     out.append(f"- \"{name}\": {a['verb']} to \"{a.get('to')}\": {a['blocked']}")
-                blanks = [b for b in BLANK.findall(a.get('text') or '') if b.lower() != '[time]']
+                blanks = [b for b in BLANK.findall(a.get('text') or '') if b.lower() not in ok]
                 if blanks:
                     out.append(f"- \"{name}\": {a['verb']} to \"{a.get('to')}\" leaves {', '.join(blanks)} for Chris to "
                                "fill in; the app never asks him to fill anything in")
