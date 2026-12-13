@@ -933,15 +933,29 @@ function openAsk(c) {
   $('#askCtx').innerHTML = `<div class="tag">Ask about this</div><h2 class="title">${esc(c.d.title)}</h2>`;
   renderAsk();
   askInput.value = '';
-  const r = c.slot.getBoundingClientRect(), a = app.getBoundingClientRect();
-  Object.assign(askEl.style, { left: `${r.left - a.left}px`, top: `${r.top - a.top}px`, width: `${r.width}px`, height: `${r.height}px` });
-  askEl.style.setProperty('--cw', `${r.width}px`);
+  fitAsk();
   askEl.classList.add('on');
   app.classList.add('composing');
   c.slot.classList.add('composing');
-  askInput.focus({ preventScroll: true });
+  // on a phone the keyboard waits for a tap on the box, so the chat is seen first; a desktop can type straight away
+  if (!TOUCH) askInput.focus({ preventScroll: true });
   syncAsk();
 }
+const TOUCH = matchMedia('(pointer: coarse)').matches;
+// over the card, but never under the phone keyboard: with the keyboard up the chat shrinks to what's still visible
+function fitAsk() {
+  if (!Q) return;
+  const r = Q.c.slot.getBoundingClientRect(), a = app.getBoundingClientRect(), vv = window.visualViewport;
+  const vTop = vv ? vv.offsetTop : 0, vBottom = vv ? vv.offsetTop + vv.height : innerHeight;
+  const top = Math.max(r.top, vTop + 8), bottom = Math.min(r.bottom, vBottom - 8);
+  Object.assign(askEl.style, { left: `${r.left - a.left}px`, top: `${top - a.top}px`, width: `${r.width}px`,
+                               height: `${Math.max(160, bottom - top)}px` });
+  askEl.style.setProperty('--cw', `${r.width}px`);
+  askLog.scrollTop = askLog.scrollHeight;
+}
+window.visualViewport?.addEventListener('resize', fitAsk);
+window.visualViewport?.addEventListener('scroll', fitAsk);
+askInput.addEventListener('focus', () => setTimeout(fitAsk, 50));
 async function loadChat(c) {
   const id = c.d.id;
   try {
