@@ -1766,7 +1766,7 @@ function tutFade(items, button, label, cls = '') {
 // the opening: big centered lines, then Start
 const tutIntro = () => tutFade(['<h1 class="ti-line" %d>Welcome to Verdict!</h1>',
   '<p class="ti-line" %d>Each card is a decision waiting on you.</p>',
-  '<p class="ti-line" %d>Your <em>verdict</em> is sent instantly to the right people.</p>'], 'Start', 'Welcome to Verdict');
+  '<p class="ti-line" %d>Your <em>verdict</em> is sent instantly to the right people.</p>'], 'Start Tutorial', 'Welcome to Verdict');
 // the close: the three buttons under every card, one at a time, then Continue
 const tutOutro = () => tutFade([[MIC_SVG, 'Hold the <b>mic</b> to say what you want instead.'],
   [KBD_SVG, 'Tap the <b>keyboard</b> to type it instead.'],
@@ -1789,7 +1789,7 @@ window.runTutorial = async function runTutorial() {
   S = { i: 0, results: [], active: null, wild: null, locked: true, seen, tutorial: true };
   const bar = document.createElement('div');
   bar.className = 'tut-bar';
-  bar.innerHTML = '<span>Tutorial · nothing is sent</span><button type="button" class="tut-skip">Skip</button>';
+  bar.innerHTML = '<span class="tut-tag">Tutorial</span><span>Nothing is sent</span><button type="button" class="tut-skip">Skip</button>';
   $('.topbar').appendChild(bar);
   coachEl = document.createElement('div');
   coachEl.className = 'coach';

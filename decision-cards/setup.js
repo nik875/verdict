@@ -200,7 +200,7 @@
             </div>
             <p class="setup-error" role="alert" ${error ? '' : 'hidden'}>${esc(error)}</p>
           </div>
-          <button class="setup-primary" type="button">Continue</button>`;
+          <button class="setup-primary" type="button">${!st.steps.tutorial && window.runTutorial ? 'Continue to Tutorial' : 'Continue'}</button>`;
         // the tutorial plays once, straight from here on first signup; it never comes back on its own after that
         el.querySelector('.setup-primary').onclick = async () => {
           error = null;

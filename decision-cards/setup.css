@@ -90,7 +90,18 @@ a.conn:active { opacity: .8; }
 .app.in-tutorial .deck-slot, .app.in-tutorial .slot:not(.tut), .app.in-tutorial .end { visibility: hidden; }   /* the real queue stays out of sight */
 .tut-bar {
   position: absolute; inset: 0 14px; display: flex; align-items: center; justify-content: center;
-  font: 500 13px/1 var(--sans); color: #b5ad9d; letter-spacing: .02em;
+  gap: 8px; font: 500 13px/1 var(--sans); color: #b5ad9d; letter-spacing: .02em;
+}
+/* "Tutorial" is unmistakable: an amber pill in the top bar, and a tag on the sample card's top edge */
+.tut-tag {
+  padding: 5px 10px; border-radius: 999px; background: #f0b43c; color: #221704;
+  font: 700 12px/1 var(--sans); letter-spacing: .08em; text-transform: uppercase;
+}
+.slot.tut .card-wrap::after {
+  content: 'Tutorial · sample card'; position: absolute; z-index: 5; left: 50%; top: 0; transform: translate(-50%, -50%);
+  padding: 6px 12px; border-radius: 999px; background: #f0b43c; color: #221704; white-space: nowrap;
+  font: 700 12px/1 var(--sans); letter-spacing: .08em; text-transform: uppercase; pointer-events: none;
+  box-shadow: 0 4px 12px -4px rgba(0,0,0,.5);
 }
 .tut-skip {
   position: absolute; right: 0; padding: 7px 12px; border-radius: 999px; border: 1px solid #2c3038; background: none;
