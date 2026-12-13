@@ -8,7 +8,7 @@ import corpus as K
 import llm
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-PROMPT_VERSION = 'frame-v6'
+PROMPT_VERSION = 'frame-v7'
 SYSTEM = open(os.path.join(HERE, 'frame.md')).read().replace('{ROSTER}', K.ROSTER)
 
 VERBS = ['slack', 'discord', 'whatsapp', 'linkedin', 'x', 'email', 'calendar']
@@ -37,7 +37,10 @@ REVISE_NOTE = ("\n\nYOUR DRAFT CARD:\n{draft}\n\nREVIEW: a reader who saw only t
                "{problems}\n\nWrite the card again. Fix each point in a few words (say who or what it is), or drop the "
                "reference if the decision doesn't need it. The card rules still hold: the summary stays two short "
                "sentences, facts come only from the messages, and the options stay as they were unless a point is "
-               "about them. Don't add detail the review didn't ask for.")
+               "about them. Don't add detail the review didn't ask for. The reader hasn't seen the messages and can be "
+               "wrong: skip a point the card rules say to leave alone (AI terms Chris knows, his own team, a placeholder "
+               "he fills in), and never invent a fact, a name or a title to answer one; if the messages don't say, leave "
+               "it as it is.")
 SCHEMA = {'type': 'object', 'additionalProperties': False, 'required': ['is_ask', 'ask_reason', 'resolution', 'card'],
           'properties': {'is_ask': {'type': 'boolean'}, 'ask_reason': {'type': 'string'},
                          'resolution': {'type': ['string', 'null']},

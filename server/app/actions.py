@@ -66,6 +66,11 @@ class Actions:
         if not c:
             raise ActionError(404, 'card not found')
         if states and c['state'] not in states:
+            if c['state'] == 'withdrawn':
+                # withdrawn while Chris looked at it: do nothing, and give the phone the card as it is now, with what
+                # resolved it. He can still say or type something to do, which goes through as a proposal.
+                from .ui import ui_card
+                raise ActionError(409, {'withdrawn': ui_card(c)})
             raise ActionError(409, f"card is {c['state']}")
         return c
 
@@ -92,7 +97,7 @@ class Actions:
         what is sent is always what Chris saw. A proposal carries its own actions, so it isn't checked.
         slot: {start, minutes}, the time Chris picked on the scheduling screen for a calendar action. Without one, the
         block goes in the suggested free slot."""
-        card = self._card(card_id)
+        card = self._card(card_id, ('open', 'withdrawn') if choice == 'proposal' else ('open',))
         if version is not None and choice in ('left', 'right') and int(version) != card['versions']:
             raise ActionError(409, {'stale': card['versions']})
         label, actions = self.chosen(card, choice, proposal_id)
@@ -180,7 +185,9 @@ class Actions:
             if d['choice'] == 'later':
                 db.x("UPDATE cards SET state='open', later_start=NULL, later_end=NULL WHERE id=?", (d['card_id'],))
             else:
-                db.x("UPDATE cards SET state='open', decided_by=NULL, closed_ts=NULL WHERE id=?", (d['card_id'],))
+                # a card that was withdrawn before Chris acted on it goes back to withdrawn (only those have a resolution)
+                db.x("UPDATE cards SET state=CASE WHEN resolution IS NULL THEN 'open' ELSE 'withdrawn' END, "
+                     "decided_by=NULL, closed_ts=NULL WHERE id=?", (d['card_id'],))
         return {'ok': True, 'card_id': d['card_id']}
 
     def retry(self, decision_id: str) -> dict:
@@ -198,7 +205,7 @@ class Actions:
 
     # ---- dismiss -----------------------------------------------------------------------------------------------------
     def dismiss(self, card_id: str) -> dict:
-        self._card(card_id)
+        self._card(card_id, ('open', 'withdrawn'))
         now = self._now()
         self.db.x("UPDATE cards SET state='dismissed', closed_ts=?, muted_until=?, updated_ts=? WHERE id=?",
                   (iso(now), iso(now + D.timedelta(days=7)), iso(now), card_id))
@@ -227,7 +234,7 @@ class Actions:
         return '\n'.join(lines)
 
     def revise(self, card_id: str, transcript: str, base: str | None = None) -> dict:
-        card = self._card(card_id)
+        card = self._card(card_id, ('open', 'withdrawn'))   # a withdrawn card still takes an instruction
         if not transcript or not transcript.strip():
             raise ActionError(400, 'empty transcript')
         out = self.llm.call(C.VOICE_SYSTEM, self.voice_input(card, transcript, base), C.VOICE_SCHEMA,

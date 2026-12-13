@@ -58,7 +58,8 @@ def ui_card(card: dict) -> dict:
     ch = 'email' if src['platform'] == 'Email' else 'slack'
     label = 'Email' if ch == 'email' else ('Slack DM' if src.get('conv_type') == 'dm' else f"Slack · {src['chat']}")
     ask = parse(c.get('ask_ts') or card['opened_ts'])
-    opts = c['options'] if len(c.get('options') or []) == 2 else None   # none: Chris says or types his own answer
+    # none: Chris says or types his own answer; a withdrawn card suggests nothing, as nothing is left to answer
+    opts = c['options'] if len(c.get('options') or []) == 2 and card['state'] != 'withdrawn' else None
     reply_to = c.get('asker') if src.get('conv_type') in ('dm', 'email') else src['chat']
     return {
         'id': card['id'], 'state': card['state'], 'version': card['versions'],
@@ -69,6 +70,7 @@ def ui_card(card: dict) -> dict:
         'later': {'arrived': _daym(ask), 'kind': LATER_KIND.get(c.get('type'), 'decision'),
                   'deadline': _deadline(c.get('deadline')), 'ack': {'ch': ch, 'who': reply_to or 'them'}},
         'error': c.get('error'), 'failed_decision': c.get('failed_decision'),
+        'resolution': card.get('resolution') if card['state'] == 'withdrawn' else None,
     }
 
 

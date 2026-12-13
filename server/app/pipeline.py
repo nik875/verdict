@@ -26,6 +26,7 @@ import datetime as D
 import hashlib
 import json
 import os
+import re
 from concurrent.futures import ThreadPoolExecutor
 
 from . import contract as C
@@ -177,6 +178,19 @@ class Pipeline:
         self.jit = jit
 
     # ---- framing -----------------------------------------------------------------------------------------------------
+    def _colleagues(self, card: dict) -> list[str]:
+        """People the card names who are on Chris's own Slack: his team, whom he never needs introduced."""
+        text = json.dumps(card, ensure_ascii=False)
+        out = []
+        for sa in (self.conn.slack.values() if self.conn else ()):
+            for uid, name in getattr(sa, 'users', {}).items():
+                if uid == sa.chris or not name:
+                    continue
+                for n in dict.fromkeys([name, name.split()[0]]):
+                    if len(n) > 2 and re.search(rf'\b{re.escape(n)}\b', text) and n not in out:
+                        out.append(n)
+        return out
+
     def _frame(self, msgs, existing=None, user: str | None = None) -> dict:
         """Write the card, have a second model read it without the messages, and revise once on what it couldn't follow.
         `user`: the frame input, when the caller built it already (the simulation's look-ahead)."""
@@ -187,7 +201,7 @@ class Pipeline:
             return out
         try:
             known = [n for n in dict.fromkeys(m['sender'] for m in msgs[-FRAME_MAX:] if not m['is_chris'])
-                     if ': regular.' in people_line(self.db, n, msgs[0]['ts'])]
+                     if ': regular.' in people_line(self.db, n, msgs[0]['ts'])] + self._colleagues(card)
             problems = self.llm.call(C.REVIEW_SYSTEM, card_text(card, known), C.REVIEW_SCHEMA,
                                      model=self.review_model).get('problems') or []
         except Exception as e:  # noqa: BLE001 - a failed review never holds a card back

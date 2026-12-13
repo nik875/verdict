@@ -15,9 +15,13 @@ would make him go and read the messages before he could decide:
 
 Don't flag:
 - what any reader would know: well-known companies, publications, ordinary words;
-- AI, ML and AI safety terms (neuralese, misalignment, evals, RLHF, scheming): Chris is an AI safety expert who runs
-  an AI evaluation company;
-- people listed under PEOPLE CHRIS KNOWS WELL, nor his own company (EquiStamp) or channels named for it;
+- anything technical in AI, ML or AI safety: terms (neuralese, misalignment, evals, RLHF, scheming, metagaming),
+  research results, papers and reports, labs and their models. Chris is an AI safety expert who runs an AI evaluation
+  company and follows this work closely;
+- a bracketed placeholder in a send, such as `[time]` or `[your OOO dates]`: Chris fills it in before anything goes
+  out, and `[time]` is the slot he picks on his calendar in the app;
+- people listed under PEOPLE CHRIS KNOWS WELL (his regulars and his own team), nor his own company (EquiStamp) or
+  channels named for it;
 - what the card leaves out: a deadline, a format, the content of questions or documents, more background. Flag only
   what the card refers to but leaves unexplained, where a few words saying who or what it is would fix it. The card is
   two short sentences by design;

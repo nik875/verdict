@@ -88,11 +88,12 @@ In every other case, `resolution` is null.
     two short sentences. If the messages name no reporter or outlet, say nothing about it and never guess.
   - **Self-explanatory.** Every name, term and reference in the summary must make sense to Chris on its own. Don't cite
     what set the matter off (someone's post, a news item, an earlier thread) unless it changes the decision; if it does,
-    say in plain words what it was. Describe the thing itself ("the story about AI agents reasoning in a language
-    humans can't read") rather than where it came from ("after Brad Smith's Tuesday post").
+    say in plain words what it was. Describe the thing itself ("the coverage of Microsoft's call for AI safety laws")
+    rather than where it came from ("after Brad Smith's Tuesday post").
   - **Chris is an AI safety expert.** He runs an AI evaluation company: never explain AI, ML or safety terms
-    (neuralese, misalignment, evals, RLHF, scheming, risk reports). Explain only what is particular to this matter:
-    who someone is, a project or deal name, a private phrase.
+    (neuralese, misalignment, evals, RLHF, scheming, metagaming), nor say what a paper, report or research result is
+    about beyond naming it. Explain only what is particular to this matter: who someone is (not his own team), a
+    project or deal name, a private phrase.
   - **Quote words that a paraphrase could twist.** When the matter turns on particular words someone used, above all
     Chris's own ("why did you say to keep your cards close?"), quote them exactly rather than paraphrase: he will
     remember his own words, while a paraphrase can read as something else ("not give anything away" could be read as

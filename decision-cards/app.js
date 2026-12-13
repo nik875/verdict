@@ -93,6 +93,7 @@ function frontHTML(d) {
         <button class="ta ta-remind" type="button" aria-label="Remind me later with a calendar block">${BELL_SVG}Remind me</button>
       </div>
       <button class="source open-thread" type="button"${OPEN_THREAD_ON ? '' : ' disabled'} aria-label="${OPEN_THREAD_ON ? 'Open the thread: ' : 'Open thread, not available yet: '}from ${esc(d.source.from)} via ${CH[d.source.ch].label}">${badge(d.source.ch)}<span>From <b>${esc(d.source.from)}</b> via ${CH[d.source.ch].label}${d.source.time ? ` · ${esc(d.source.time)}` : ''}</span>${OUT_SVG}</button>
+      ${d.resolution ? `<div class="resolved"><div class="tag">No longer needs you</div><p>${esc(d.resolution)}</p></div>` : ''}
       <p class="summary lead">${esc(d.summary)}</p>
       ${d.error ? `<p class="card-error">${esc(d.error)}. Swipe to try again.</p>` : ''}
       <div class="mic-zone">
@@ -241,6 +242,37 @@ function animate(c, { ry, wrap = [0, 0, 0, 1], ms = 560, ease = 'out', lift = fa
     raf = requestAnimationFrame(step);
   });
 }
+// A spring, for motions that must end softly: the card turns to `ry` and its travel returns to 0, each pulled by a
+// spring from where it is now at the speed it already has (deg/s, px/s), so a release carries straight on from the
+// finger and nothing stops dead. Light damping on the turn lets it pass a few degrees and settle back.
+const TURN_SPRING = { k: 140, d: 18 }, TRAVEL_SPRING = { k: 120, d: 19 };
+function spring(c, { ry, vr = 0, vx = 0 }) {
+  if (c.anim) c.anim.stop();
+  let r = c.ry, x = c.w[0];
+  return new Promise(res => {
+    let raf = 0, done = false, t = performance.now();
+    const stop = () => { if (done) return; done = true; cancelAnimationFrame(raf); if (c.anim === handle) c.anim = null; res(); };
+    const handle = { stop };
+    c.anim = handle;
+    const step = now => {
+      if (done) return;
+      let dt = Math.min((now - t) / 1000, 1 / 20); t = now;
+      for (; dt > 0; dt -= 1 / 240) {
+        const h = Math.min(dt, 1 / 240);
+        vr += (TURN_SPRING.k * (ry - r) - TURN_SPRING.d * vr) * h; r += vr * h;
+        vx += (-TRAVEL_SPRING.k * x - TRAVEL_SPRING.d * vx) * h; x += vx * h;
+      }
+      const rest = Math.abs(ry - r) < .05 && Math.abs(vr) < .5 && Math.abs(x) < .05 && Math.abs(vx) < .5;
+      setCard(c, rest ? ry : r);
+      setWrap(c, rest ? 0 : x, 0, 0, 1);
+      if (rest) stop(); else raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+  });
+}
+// soft limits: the card follows the finger less and less, never hitting a wall
+const soft = (v, max) => max * Math.tanh(v / max);
+
 function setBack(c, side) {
   if ((side === 'left' || side === 'right') && !c.d.options) side = 'open';   // nothing suggested: the open face
   if (c.backSide === side) return;
@@ -258,9 +290,10 @@ function setBack(c, side) {
 /* =========================================================
    Drag / swipe (pointer events: touch, pen and mouse)
    ========================================================= */
-const FLIP_DRIFT = 60; // px a turning card travels toward the swipe, at most
+const FLIP_DRIFT = 60; // px a turning card travels toward the swipe, about at most
 const FLIP_FOLLOW = .4; // and how far it follows the finger meanwhile, as a share of the drag
-const FLIP_TILT = 5;    // its tilt at full drift, in degrees
+const FLIP_KICK = 1400; // px/s a turn starts out with toward the swipe, if it wasn't already moving
+const PUSH_PX = 36;     // how far a card that can't go that way gives under the finger, about at most
 const FLIP_PX = 80;    // past ~90° of turn commits a flip
 const TURN_PX = 160;   // drag distance for a full 180° turn
 const THROW_PX = 95;   // commit distance for a throw
@@ -336,7 +369,9 @@ const sideRy = (side, c) => side === 'open' ? (c && c.openRy) || 180 : (side ===
 const isSched = c => !!(c.later && c.later.mode === 'schedule');
 const backTo = c => (c.side === 'remind' && isSched(c) ? c.later.forSide : 'front');
 function intent(c, dir) {
-  if (c.side === 'remind' || c.side === 'open') return 'back';   // nothing to send from these: any swipe turns back
+  // nothing to send from the open face: the way it was turned it only gives a little; the other way turns it back
+  if (c.side === 'open') return Math.sign(c.openRy) === (dir === 'right' ? 1 : -1) ? 'push' : 'back';
+  if (c.side === 'remind') return 'back';
   // an edited option keeps that option's direction: same way sends, the other way goes back
   if (c.kind === 'wild') return !c.src.dir || c.src.dir === dir ? 'throw' : 'back';
   if (c.side === 'front') return 'flip';
@@ -346,7 +381,10 @@ function intent(c, dir) {
 function track(c, dx, dy) {
   const dir = dx < 0 ? 'left' : 'right';
   const what = intent(c, dir);
-  if (what === 'back' && c.kind === 'wild') {
+  if (what === 'push') {
+    setWrap(c, soft(dx * .5, PUSH_PX), 0, 0, 1);
+    setCard(c, sideRy(c.side, c));
+  } else if (what === 'back' && c.kind === 'wild') {
     const torque = (c.grabY ?? 0.5) < 0.5 ? 1 : -1;
     setWrap(c, dx, dy * 0.9, dx * 0.05 * torque);
     stamp(c, 0);
@@ -360,10 +398,9 @@ function track(c, dx, dy) {
     if (what === 'flip' && dx !== 0) setBack(c, dir);
     const base = sideRy(c.side, c);
     // a flip turns the card and drifts it a little the way it's swiped, so the direction reads
-    const k = clamp(Math.abs(dx) / TURN_PX, 0, 1);
-    const x = Math.sign(dx) * Math.min(Math.abs(dx) * FLIP_FOLLOW, FLIP_DRIFT);
-    setWrap(c, x, 0, (x / FLIP_DRIFT) * FLIP_TILT, 1 - .03 * Math.abs(x) / FLIP_DRIFT);
-    setCard(c, base + Math.sign(dx) * k * 180);
+    const k = Math.tanh(Math.abs(dx) / TURN_PX * 1.4) / Math.tanh(1.4);   // eases into the full turn
+    setWrap(c, soft(dx * FLIP_FOLLOW, FLIP_DRIFT), 0, 0, 1);
+    setCard(c, base + Math.sign(dx) * Math.min(k, 1) * 180);
     stamp(c, 0);
   }
 }
@@ -381,19 +418,26 @@ async function release(c, dx, dy, vx, cancelled) {
   const what = intent(c, dir);
   const need = what === 'throw' ? THROW_PX : FLIP_PX;
   const flick = Math.abs(vx) > VEL && Math.sign(vx) === Math.sign(dx) && Math.abs(dx) > 24;
+  if (what === 'push') {   // gives under the finger, then springs home: this face only sends what Chris says
+    c.busy = true;
+    await spring(c, { ry: sideRy(c.side, c), vx: vx * 1000 });
+    c.busy = false;
+    return nudgeMic(c);
+  }
   if (!cancelled && (Math.abs(dx) > need || flick)) {
-    if (what === 'flip') return flip(c, dir);
-    if (what === 'back') return c.kind === 'wild' ? dismissWild(dir, dy) : flip(c, backTo(c));
+    if (what === 'flip') return flip(c, dir, vx);
+    if (what === 'back') return c.kind === 'wild' ? dismissWild(dir, dy) : flip(c, backTo(c), vx);
     return play(c, dir, dx, dy, vx);
   }
   c.busy = true;  // spring back
   stamp(c, 0);
   const base = sideRy(c.side, c);
-  await animate(c, { ry: c.kind === 'wild' ? 0 : base, ms: 420, ease: 'spring' });
+  if (c.kind === 'wild' || REDUCED) await animate(c, { ry: c.kind === 'wild' ? 0 : base, ms: 420, ease: 'spring' });
+  else await spring(c, { ry: base, vx: vx * 1000 * FLIP_FOLLOW });
   c.busy = false;
 }
 
-async function flip(c, to) {
+async function flip(c, to, vx = 0) {
   if (c.side === 'remind' && isSched(c) && to === c.later.forSide) return turnInPlace(c, to);
   if ((to === 'left' || to === 'right') && !c.d.options) { c.openRy = to === 'left' ? -180 : 180; to = 'open'; }
   c.busy = true;
@@ -403,11 +447,13 @@ async function flip(c, to) {
   // a turn travels the way it was swiped (dragged, it carries on from where the finger left it), then settles
   const from = sideRy(c.side, c), dir = to === 'remind' || c.side === 'remind' ? 0 : Math.sign(ry - from);
   if (dir && !REDUCED) {
-    // one motion: the turn decelerates into place (a few degrees past, then back), while the card swings out
-    // toward the swipe and drifts home; a drag that already carried it out just swings less
-    const out = Math.max(0, 1 - Math.abs(c.w[0]) / FLIP_DRIFT);
-    await animate(c, { ry, ms: 720, ease: 'settle', wrapEase: 'inOut', lift: true,
-                       bump: [dir * FLIP_DRIFT * out, 0, dir * FLIP_TILT * out, -.03 * out] });
+    // one motion, straight sideways: the card carries on the way it was swiped at the finger's speed (or a kick,
+    // for a key or tap), swings out and drifts home, while the turn springs into place a few degrees past and back
+    const swiped = Math.sign(vx) === dir ? Math.abs(vx) * 1000 * FLIP_FOLLOW : 0;
+    const v = dir * Math.max(swiped, FLIP_KICK * Math.max(0, 1 - Math.abs(c.w[0]) / FLIP_DRIFT));
+    const vr = dir * Math.min(Math.abs(vx) * 1000 * 180 / TURN_PX, 900);
+    if (c.lift && !REDUCED) { c.lift.classList.remove('lifting'); void c.lift.offsetWidth; c.lift.classList.add('lifting'); }
+    await spring(c, { ry, vr, vx: v });
   } else {
     await animate(c, { ry, ms: 600, lift: true });
   }
@@ -425,11 +471,12 @@ async function springBack(c) {
 }
 // The card changed on the server (new messages re-drafted it) since it was dealt: nothing was sent.
 // Show the new version from the front, so he chooses from what will actually go out.
-async function restale(c) {
-  let d;
-  try { d = await api(`/api/cards/${c.d.id}`); } catch (e) { toast(e.message); return springBack(c); }
+// the card changed under Chris (new messages, or withdrawn): nothing was sent; show it as it is now. A withdrawn card
+// says what resolved it and keeps the mic and keyboard, in case he still wants something done.
+async function restale(c, d) {
+  if (!d) try { d = await api(`/api/cards/${c.d.id}`); } catch (e) { toast(e.message); return springBack(c); }
   stamp(c, 0);
-  if (d.state !== 'open') { toast('Already handled'); return springBack(c); }
+  if (d.state !== 'open' && d.state !== 'withdrawn') { toast('Already handled'); return springBack(c); }
   c.d = d; c.fills = null; c.later = null; c.pick = null;
   if (DECISIONS[S.i] && DECISIONS[S.i].id === d.id) DECISIONS[S.i] = d;
   c.front.innerHTML = frontHTML(d); fitFace(c.front, 1);
@@ -437,8 +484,8 @@ async function restale(c) {
   c.side = 'front';
   await animate(c, { ry: 0, wrap: [0, 0, 0, 1], ms: 520, ease: 'spring' });
   c.busy = false; S.locked = false;
-  toast('New messages came in. Take another look.');
-  announce(`Updated: ${d.title}`);
+  toast(d.resolution ? 'Nothing was sent: this was resolved while you looked.' : 'New messages came in. Take another look.');
+  announce(d.resolution ? `No longer needs you: ${d.resolution}` : `Updated: ${d.title}`);
 }
 async function play(c, dir, dx = 0, dy = 0, vx = 0) {
   c.busy = true; S.locked = true;
@@ -458,6 +505,7 @@ async function play(c, dir, dx = 0, dy = 0, vx = 0) {
   } catch (e) {
     if (c.pick) { c.pick = null; c.fills = null; }   // pick the time again next swipe
     if (e.status === 409 && e.detail && e.detail.stale != null) return restale(c);
+    if (e.status === 409 && e.detail && e.detail.withdrawn) return restale(c, e.detail.withdrawn);
     toast(e.message); await springBack(c); return;
   }
   if (c.pick) res.actions = res.actions.map(a => a.ch === 'calendar' ? { ...a, what: `${pickWhen(c.pick)} · ${a.what}` } : a);
@@ -492,6 +540,12 @@ async function press(dir) {
   if (!c || c.busy || c.dragging || S.locked || (S.active && S.active.dragging)) return;
   const what = intent(c, dir);
   if (what === 'flip') flip(c, dir);
+  else if (what === 'push') {   // a little give, then home: the same as a swipe that way
+    c.busy = true;
+    await spring(c, { ry: sideRy(c.side, c), vx: (dir === 'left' ? -1 : 1) * 700 });
+    c.busy = false;
+    nudgeMic(c);
+  }
   else if (what === 'back') c.kind === 'wild' ? dismissWild(dir) : flip(c, backTo(c));
   else {
     c.busy = true;
@@ -1295,7 +1349,10 @@ async function confirmRemind(c) {
   c.busy = true; S.locked = true;
   try {
     await api(`/api/cards/${d.id}/later`, { day: L.day, m: L.s, minutes: L.dur, ack: L.ack, ack_text: L.ack ? ackText(L) : null });
-  } catch (e) { toast(e.message); c.busy = false; S.locked = false; return; }
+  } catch (e) {
+    if (e.status === 409 && e.detail && e.detail.withdrawn) return restale(c, e.detail.withdrawn);
+    toast(e.message); c.busy = false; S.locked = false; return;
+  }
   const actions = [{ ch: 'calendar', who: 'You', what: `${dayName(L.day, 'long')}, ${range(L.s, L.e)} · ◆ Decide: ${d.title}` }];
   if (L.ack) actions.push({ ch: ack.ch, who: ack.who, what: ackText(L) });
   buzz([10, 40, 16]);

@@ -57,3 +57,23 @@ def test_card_without_options(sim):
     with pytest.raises(ActionError) as e:
         sim.actions.decide(card['id'], 'right')
     assert e.value.status == 400
+
+
+def test_card_withdrawn_while_open(sim):
+    """An option on a card withdrawn meanwhile sends nothing and returns the card as it is now; voice still works."""
+    card = next(c for c in sim.cards(state='open'))
+    sim.db.x("UPDATE cards SET state='withdrawn', resolution='Abdul already booked it.' WHERE id=?", (card['id'],))
+    for act in (lambda: sim.actions.decide(card['id'], 'right'),
+                lambda: sim.actions.later(card['id'], '2026-12-31T15:00:00.000Z', 30)):
+        with pytest.raises(ActionError) as e:
+            act()
+        assert e.value.status == 409
+        d = e.value.detail['withdrawn']
+        assert d['resolution'] == 'Abdul already booked it.' and d['options'] is None
+    assert not sim.db.all("SELECT * FROM outbox WHERE decision_id IN (SELECT id FROM decisions WHERE card_id=?)",
+                          (card['id'],))
+    p = sim.actions.revise(card['id'], 'tell Abdul thanks')
+    res = sim.actions.decide(card['id'], 'proposal', proposal_id=p['id'])
+    assert sim.card(card['id'])['state'] == 'decided'
+    sim.actions.undo(res['decision_id'])
+    assert sim.card(card['id'])['state'] == 'withdrawn'   # back to how it was, not reopened
