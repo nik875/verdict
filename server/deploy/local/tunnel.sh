@@ -42,7 +42,7 @@ def human(msg):
     sys.exit(2)
 
 
-def cf(method, path, body=None, need=None):
+def cf(method, path, body=None, need=None, check=False):
     req = urllib.request.Request(os.environ.get('CF_API', 'https://api.cloudflare.com/client/v4') + path, method=method,
                                  data=None if body is None else json.dumps(body).encode(),
                                  headers={'Authorization': f'Bearer {tok}', 'Content-Type': 'application/json'})
@@ -51,6 +51,8 @@ def cf(method, path, body=None, need=None):
             out = json.load(r)
     except urllib.error.HTTPError as e:
         out = json.load(e)
+    if check:
+        return out.get('success'), out.get('errors')
     if not out.get('success'):
         if need:   # a refusal here means the token or the account isn't ready, not that something broke
             human(f'{need} (Cloudflare said: {out.get("errors")})')
@@ -58,7 +60,12 @@ def cf(method, path, body=None, need=None):
     return out['result']
 
 
-cf('GET', '/user/tokens/verify', need='CF_API_TOKEN is not a valid, active API token')
+# a user's token verifies at /user/tokens/verify, an account-owned one at /accounts/<id>/tokens/verify
+ok, err = cf('GET', '/user/tokens/verify', check=True)
+if not ok:
+    ok, _ = cf('GET', f'/accounts/{acct}/tokens/verify', check=True)
+    if not ok:
+        human(f'CF_API_TOKEN is not a valid, active API token for account {acct} (Cloudflare said: {err})')
 cf('GET', f'/accounts/{acct}/cfd_tunnel?per_page=1', need='the API token needs Account › Cloudflare Tunnel › Edit '
    '(or CF_ACCOUNT_ID is wrong)')
 cf('GET', f'/accounts/{acct}/access/organizations', need='Cloudflare Access is not ready: set up Zero Trust on the '
