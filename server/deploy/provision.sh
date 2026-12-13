@@ -17,8 +17,8 @@ scp -q verdict.service verdict-update.service verdict-update.timer autodeploy.sh
 ssh "$HOST" DOMAIN="$DOMAIN" bash -s <<'REMOTE'
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
-apt-get update -q
-apt-get install -y -q python3-venv rsync curl git caddy nodejs npm ufw
+apt-get -o DPkg::Lock::Timeout=600 update -q
+apt-get -o DPkg::Lock::Timeout=600 install -y -q python3-venv rsync curl git caddy nodejs npm ufw
 command -v claude >/dev/null || npm install -g -q @anthropic-ai/claude-code
 ufw allow OpenSSH >/dev/null && ufw allow 80 >/dev/null && ufw allow 443 >/dev/null && ufw --force enable >/dev/null
 
