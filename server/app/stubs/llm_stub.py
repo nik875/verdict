@@ -106,13 +106,12 @@ class StubLLM:
         asker = ask['who']
         verb = 'email' if src == 'email' else 'slack'
         reply_to = asker if (ttype == 'dm' or src == 'email') else chat
-        words = re.sub(r'\s+', ' ', ask['body']).split(' ')
-        excerpt = ' '.join(words[:16]) + ('…' if len(words) > 16 else '')
-        title = f"{_first(asker)}: {' '.join(words[:5])}"
+        where = 'directly' if ttype == 'dm' or src == 'email' else f'in {chat}'
+        title = f'{_first(asker)} needs your answer'
         yes = 'Yes, [your time] works.' if re.search(r'\bwhen\b', ask['body'], re.I) else 'Yes, go ahead.'
         card = {
-            'type': 'general', 'title': title[:80], 'asker': asker, 'deadline': None, 'deadline_quote': None,
-            'summary': f'{asker} wrote in {chat}: "{excerpt}". They are waiting on your answer.',
+            'type': 'general', 'title': title, 'asker': asker, 'deadline': None, 'deadline_quote': None,
+            'summary': f'{asker} messaged you {where} and needs your answer. Decide whether to reply yourself or hand it off.',
             'options': [
                 {'short': 'Say yes', 'label': f'Tell {_first(asker)} yes.',
                  'actions': [{'verb': verb, 'to': reply_to, 'text': yes}]},

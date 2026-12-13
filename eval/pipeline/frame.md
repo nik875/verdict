@@ -58,8 +58,10 @@ In every other case, `resolution` is null.
   - `intro`;
   - `general`.
 - `title`: at most 8 words, naming the matter.
-- `summary`: EXACTLY two sentences. First, who wants what. Second, the key fact or constraint Chris needs to decide well,
-  such as a deadline, stakes or prior context.
+- `summary`: EXACTLY two short sentences (about 15 words each), complete and never cut off. It describes what the
+  decision is about; it does not recite or quote the messages. First, who wants what, in your own words. Second, the
+  key fact or constraint Chris needs to decide well, such as a deadline, stakes or prior context. Leave out background
+  that doesn't change the decision.
   - Use only facts stated in the messages.
   - No speculation: no "likely", "may", "probably" or "suggests".
   - No judgments of your own, such as "looks like spam" or "low value".
