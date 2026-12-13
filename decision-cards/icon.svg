@@ -1,8 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <defs><radialGradient id="f" cx="50%" cy="40%" r="70%"><stop offset="0" stop-color="#262a32"/><stop offset="1" stop-color="#0c0d10"/></radialGradient></defs>
+  <defs><radialGradient id="f" cx="50%" cy="38%" r="75%"><stop offset="0" stop-color="#262a32"/><stop offset="1" stop-color="#0c0d10"/></radialGradient></defs>
   <rect width="512" height="512" fill="url(#f)"/>
-  <g transform="rotate(-10 256 270)"><rect x="150" y="110" width="200" height="290" rx="22" fill="#7a1f2b" stroke="#f4d27a" stroke-width="6"/></g>
-  <g transform="rotate(7 256 270)"><rect x="166" y="104" width="200" height="290" rx="22" fill="#fbf7ee"/>
-  <text x="196" y="160" font-family="Georgia,serif" font-size="46" font-weight="700" fill="#1d1b18">K</text>
-  <text x="266" y="300" text-anchor="middle" font-family="Georgia,serif" font-size="140" fill="#d4a63a">★</text></g>
+  <g transform="translate(256 262) scale(5.3) translate(-32 -33)" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="6.5">
+    <path d="M6 12 32 54 58 12" stroke="#ff5d73"/><path d="M15 12 32 39.5 49 12" stroke="#ffb03b"/><path d="M24 12 32 25 40 12" stroke="#2dd4bf"/>
+  </g>
 </svg>

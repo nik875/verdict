@@ -13,6 +13,8 @@
   --gold-hi: #efd58f;
   --gold-deep: #86621a;
   --burgundy: #6e1d28;
+  /* Brand: the nested V (coral outside, amber, teal inside) and violet, which only the loading ring uses */
+  --v-coral: #ff5d73; --v-amber: #ffb03b; --v-teal: #2dd4bf; --v-violet: #7b6cff;
   --app-h: 100dvh;
   --ease-out: cubic-bezier(.2, .8, .2, 1);
   --ease-back: cubic-bezier(.34, 1.4, .5, 1);
@@ -282,20 +284,71 @@ button { font: inherit; color: inherit; }
 }
 .toast.on { opacity: 1; transform: translate(-50%, 0); }
 
-/* ---------- Loading: before the first deck, and while a new account is still being read ---------- */
+/* ---------- Brand mark: three nested V's (index.html .vmark) ---------- */
+.vmark { overflow: visible; fill: none; stroke-linecap: round; stroke-linejoin: round; stroke-width: 5.5; }
+.vmark path { transform-box: view-box; transform-origin: 32px 33px; }
+.vmark .b1 { stroke: var(--v-coral); }
+.vmark .b2 { stroke: var(--v-amber); }
+.vmark .b3 { stroke: var(--v-teal); }
+.brand { position: absolute; left: 16px; top: 50%; width: 26px; height: 26px; margin-top: -13px; stroke-width: 7; }
+/* it pops in band by band once the loader has burst open */
+.app.landing .brand path { animation: brandIn .5s var(--ease-back) both; }
+.app.landing .brand .b2 { animation-delay: .07s; }
+.app.landing .brand .b3 { animation-delay: .14s; }
+@keyframes brandIn { from { transform: scale(.2); opacity: 0; } }
+
+/* ---------- Loading: before the first deck, and while a new account is still being read ----------
+   The V draws itself inside a spinning ring; when the deck is ready (app.js hideLoader) the ring fades and the
+   three bands fly outward at different speeds, turning different ways; the first card deals in over the tail end. */
 .loader {
   position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
-  gap: 18px; padding-bottom: 12vh; color: rgba(251,247,238,.62); font: 15px/1.3 var(--sans); animation: loaderIn .4s .25s both;
+  gap: 26px; padding-bottom: 12vh; color: rgba(251,247,238,.62); font: 15px/1.3 var(--sans);
 }
 .loader[hidden] { display: none; }
-.loader p { margin: 0; }
-.spin {
-  width: 34px; height: 34px; border-radius: 50%; border: 2.5px solid rgba(251,247,238,.14); border-top-color: var(--ivory);
-  animation: spin .8s linear infinite;
+.loader p { margin: 0; animation: fadeIn .4s .35s both; }
+.lmark { position: relative; width: 112px; height: 112px; display: grid; place-items: center; }
+.lmark .vmark { width: 58px; height: 58px; }
+.lmark .vmark path { stroke-dasharray: 100; animation: vDraw .55s var(--ease-out) both, vBob 2.4s 1s ease-in-out infinite; }
+.lmark .vmark .b2 { animation-delay: .09s, 1.15s; }
+.lmark .vmark .b3 { animation-delay: .18s, 1.3s; }
+@keyframes vDraw { from { stroke-dashoffset: 100; } to { stroke-dashoffset: 0; } }
+@keyframes vBob { 0%, 70%, 100% { transform: none; } 35% { transform: translateY(-2.5px) scale(1.04); } }
+.ring {
+  position: absolute; inset: 0; border-radius: 50%;
+  background: conic-gradient(from 0deg, transparent 0deg, transparent 60deg, var(--v-violet) 150deg, var(--v-teal) 230deg, var(--v-amber) 300deg, var(--v-coral) 360deg);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3.5px), #000 calc(100% - 3px));
+          mask: radial-gradient(farthest-side, transparent calc(100% - 3.5px), #000 calc(100% - 3px));
+  animation: fadeIn .5s .1s both, spin 1.1s linear infinite;
+}
+.ring::after {   /* a round head on the coral end of the tail */
+  content: ""; position: absolute; left: calc(50% - 1.75px); top: 0; width: 3.5px; height: 3.5px; border-radius: 50%; background: var(--v-coral);
 }
 @keyframes spin { to { transform: rotate(360deg); } }
-@keyframes loaderIn { from { opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .spin { animation-duration: 2.4s; } }
+@keyframes fadeIn { from { opacity: 0; } }
+
+.loader.out { pointer-events: none; }
+.app.in-tutorial .loader { visibility: hidden; }
+.loader.out p { animation: fadeOut .2s both; }
+.loader.out .ring { animation: ringOut .35s var(--ease-out) both, spin 1.1s linear infinite; }
+.loader.out .vmark .b2 { transform-origin: 32px 26px; }   /* each band grows from its own middle, so they stay nested */
+.loader.out .vmark .b3 { transform-origin: 32px 18.5px; }
+.loader.out .vmark path { stroke-dasharray: none; animation: burst1 .7s both, vFade .7s linear both; }
+.loader.out .vmark .b2 { animation-name: burst2, vFade; animation-duration: .85s; animation-delay: .03s; }
+.loader.out .vmark .b3 { animation-name: burst3, vFade; animation-duration: 1s; animation-delay: .06s; }
+@keyframes fadeOut { to { opacity: 0; } }
+@keyframes ringOut { to { opacity: 0; scale: 1.5; } }
+@keyframes vFade { 0%, 35% { opacity: 1; } 100% { opacity: 0; } }
+/* a quick squeeze, then out fast and settling: most of the growth happens early, where it's seen */
+@keyframes burst1 { 0% { transform: none; animation-timing-function: ease-in-out; } 14% { transform: scale(.86) rotate(-3deg); animation-timing-function: cubic-bezier(.15, .65, .25, 1); } 100% { transform: scale(6) rotate(8deg); stroke-width: 2.5; } }
+@keyframes burst2 { 0% { transform: none; animation-timing-function: ease-in-out; } 14% { transform: scale(.8) rotate(4deg); animation-timing-function: cubic-bezier(.15, .65, .25, 1); } 100% { transform: scale(10) rotate(-14deg); stroke-width: 2; } }
+@keyframes burst3 { 0% { transform: none; animation-timing-function: ease-in-out; } 14% { transform: scale(.7) rotate(-5deg); animation-timing-function: cubic-bezier(.15, .65, .25, 1); } 100% { transform: scale(16) rotate(22deg); stroke-width: 1.6; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .ring { animation-duration: .5s, 2.4s; }
+  .lmark .vmark path { animation: none; stroke-dasharray: none; }
+  .loader.out .vmark path, .loader.out .ring { animation: fadeOut .3s both; }
+  .app.landing .brand path { animation: none; }
+}
 
 /* ---------- Done for the day ---------- */
 .end {

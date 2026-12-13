@@ -164,6 +164,32 @@ const listenEl = $('#listen'), listenText = $('#listenText'), listenLabel = $('#
 const countEl = $('#count'), countNum = $('#countNum'), liveEl = $('#live');
 let S = null;
 
+/* ---------- Loader: the V draws in a spinning ring, then bursts open (styles.css .loader) ---------- */
+const loader = $('#loader'), loaderText = $('#loaderText');
+let loaderShownAt = performance.now(), loaderEnd = 0;
+const loaderUp = () => !loader.hidden && !loader.classList.contains('out');
+function showLoader(text) {
+  clearTimeout(loaderEnd);
+  loaderText.textContent = text;
+  if (loaderUp()) return;
+  loader.classList.remove('out');
+  loader.hidden = false;
+  loaderShownAt = performance.now();
+}
+// The V gets to finish drawing first. Resolves halfway through the burst, so the first card deals in over its tail.
+function hideLoader() {
+  if (!loaderUp()) return Promise.resolve();
+  const wait = Math.max(0, 620 - (performance.now() - loaderShownAt));
+  return new Promise(res => {
+    setTimeout(() => {
+      loader.classList.add('out');
+      app.classList.add('landing');
+      loaderEnd = setTimeout(() => { loader.hidden = true; loader.classList.remove('out'); }, 1150);
+      setTimeout(res, matchMedia('(prefers-reduced-motion: reduce)').matches ? 150 : 480);
+    }, wait);
+  });
+}
+
 function makeCard(kind, d, src) {
   const slot = document.createElement('div');
   slot.className = 'slot';
@@ -1229,7 +1255,7 @@ async function refreshDeck() {
   try { cards = await loadDeck(); } catch (_) { return; }
   const open = new Map(cards.map(d => [d.id, d]));
   if (app.classList.contains('finished')) {
-    if (cards.some(d => !S.seen.has(d.id) || d.error) || (!$('#loader').hidden && !WORKING)) start();
+    if (cards.some(d => !S.seen.has(d.id) || d.error) || (loaderUp() && !WORKING)) start();
     return;
   }
   // not yet dealt: drop what's no longer open, refresh what changed
@@ -1768,15 +1794,14 @@ async function start() {
     S = { i: 0, results: [], active: null, wild: null, locked: true, seen };
     renderCount();
     sizeFx();
-    $('#loader').hidden = true;
     if (!DECISIONS.length && WORKING) {
       // nothing yet, but it's still reading: keep the spinner; refreshDeck deals the first card or the end screen
-      $('#loaderText').textContent = 'Reading your messages…';
-      $('#loader').hidden = false;
+      showLoader('Reading your messages…');
       countEl.classList.remove('done'); countNum.textContent = '';   // no "all done" check while it's still reading
       app.classList.add('finished');
       return;
     }
+    await hideLoader();
     if (!DECISIONS.length) return finish();
     dealNext(!localStorage.getItem('taught'));
     localStorage.setItem('taught', '1');

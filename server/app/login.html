@@ -23,6 +23,7 @@
     font-family: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased;
   }
   form { width: 100%; max-width: 340px; display: grid; gap: 14px; }
+  .mark { display: block; width: 56px; height: 56px; margin: 0 auto 4px; overflow: visible; fill: none; stroke-linecap: round; stroke-linejoin: round; stroke-width: 6; }
   h1 { margin: 0 0 18px; font: 600 40px/1.1 "Fraunces", Georgia, serif; text-align: center; letter-spacing: -.01em; }
   label { display: grid; gap: 6px; font-size: 13px; color: var(--muted); }
   input {
@@ -50,6 +51,7 @@
 </head>
 <body>
 <form method="post" action="/login">
+  <svg class="mark" viewBox="0 0 64 64" aria-hidden="true"><path d="M6 12 32 54 58 12" stroke="#ff5d73"/><path d="M15 12 32 39.5 49 12" stroke="#ffb03b"/><path d="M24 12 32 25 40 12" stroke="#2dd4bf"/></svg>
   <h1>Verdict</h1>
   <p class="error" role="alert" {{error_hidden}}>{{error}}</p>
   <input type="hidden" name="next" value="{{next}}">
