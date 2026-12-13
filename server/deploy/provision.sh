@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# Turn a fresh Ubuntu 24.04 VM into a Verdict host. Run once from the repo root; safe to run again.
+#
+#   server/deploy/provision.sh root@<ip> <domain>
+#
+# Installs Python, Caddy (HTTPS for <domain>, certificate fetched and renewed automatically), Node and Claude Code (the
+# model runs as `claude -p`), opens the firewall for SSH and the web, creates the `verdict` user and the systemd unit,
+# and writes /etc/verdict/verdict.env with fresh SESSION_SECRET and TOKEN_KEY. An existing env file is kept: only
+# PUBLIC_URL is brought in line with <domain>. Nothing is started until the first deploy.sh.
+set -euo pipefail
+HOST=${1:?usage: server/deploy/provision.sh user@host domain}
+DOMAIN=${2:?usage: server/deploy/provision.sh user@host domain}
+cd "$(dirname "$0")"
+
+scp -q verdict.service "$HOST:/tmp/verdict.service"
+ssh "$HOST" DOMAIN="$DOMAIN" bash -s <<'REMOTE'
+set -euo pipefail
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -q
+apt-get install -y -q python3-venv rsync curl caddy nodejs npm ufw
+command -v claude >/dev/null || npm install -g -q @anthropic-ai/claude-code
+ufw allow OpenSSH >/dev/null && ufw allow 80 >/dev/null && ufw allow 443 >/dev/null && ufw --force enable >/dev/null
+
+id verdict >/dev/null 2>&1 || useradd --system --home /opt/verdict --shell /usr/sbin/nologin verdict
+mkdir -p /opt/verdict/server/data /opt/verdict/private /etc/verdict
+
+ENV=/etc/verdict/verdict.env
+if [ ! -f "$ENV" ]; then
+  py() { python3 -c "import base64, os, secrets; print($1)"; }
+  cat > "$ENV" <<EOF
+# Verdict's settings (systemd EnvironmentFile). Change them with server/deploy/set-env.sh; never commit this file.
+PUBLIC_URL=https://$DOMAIN
+AUTH_USERS_FILE=/etc/verdict/users.htpasswd
+SESSION_SECRET=$(py 'secrets.token_urlsafe(32)')
+TOKEN_KEY=$(py 'base64.urlsafe_b64encode(os.urandom(32)).decode()')
+HACKATHON_PRIVATE=/opt/verdict/private
+HOME=/opt/verdict
+EOF
+  echo "wrote $ENV"
+else
+  sed -i "s|^PUBLIC_URL=.*|PUBLIC_URL=https://$DOMAIN|" "$ENV"
+fi
+touch /etc/verdict/users.htpasswd
+chown root:verdict /etc/verdict /etc/verdict/*; chmod 750 /etc/verdict; chmod 640 /etc/verdict/*
+
+cat > /etc/caddy/Caddyfile <<EOF
+$DOMAIN {
+	encode gzip
+	reverse_proxy 127.0.0.1:8765
+}
+EOF
+systemctl reload caddy || systemctl restart caddy
+
+mv /tmp/verdict.service /etc/systemd/system/verdict.service
+systemctl daemon-reload
+systemctl enable verdict >/dev/null 2>&1
+chown -R verdict:verdict /opt/verdict
+echo "provisioned for https://$DOMAIN"
+REMOTE
+echo "next: server/deploy/deploy.sh $HOST"

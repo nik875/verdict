@@ -276,3 +276,39 @@ def test_google_http_refreshes_and_matches_the_stub_shapes():
 def test_body_text_falls_back_to_html():
     h = base64.urlsafe_b64encode(b'<p>Hello<br>there</p><style>x{}</style>').decode()
     assert body_text({'mimeType': 'text/html', 'body': {'data': h}}).split() == ['Hello', 'there']
+
+
+# ---- python -m app.live.check ------------------------------------------------------------------------------------------
+def _check_http(google_err, slack_err):
+    def handler(req):
+        if 'googleapis' in req.url.host:
+            return httpx.Response(400, json={'error': google_err})
+        return httpx.Response(200, json={'ok': False, 'error': slack_err})
+    return httpx.Client(transport=httpx.MockTransport(handler))
+
+
+def test_check_accepts_valid_clients_and_flags_bad_ones(tmp_path):
+    from app.live import check
+    users = tmp_path / 'u.htpasswd'
+    users.write_text('chris:$2b$12$abc\n')
+    env = {'PUBLIC_URL': 'https://v.test', 'AUTH_USERS_FILE': str(users), 'SESSION_SECRET': 's',
+           'GOOGLE_CLIENT_ID': 'g', 'GOOGLE_CLIENT_SECRET': 'g', 'SLACK_CLIENT_ID': 's', 'SLACK_CLIENT_SECRET': 's',
+           'SLACK_SIGNING_SECRET': 'x', 'LLM': 'stub'}
+    lines = []
+    assert check.run(env, _check_http('invalid_grant', 'invalid_token'), lines.append)
+    assert not any(x.startswith('FAIL') for x in lines)
+    lines = []
+    assert not check.run(env, _check_http('invalid_client', 'bad_client_secret'), lines.append)
+    assert [x.split()[1] for x in lines if x.startswith('FAIL')] == ['Google', 'Slack']
+    lines = []
+    assert not check.run({'LLM': 'stub'}, _check_http('invalid_grant', 'invalid_token'), lines.append)
+    assert any('Not set up on this server yet' in x for x in lines)
+
+
+def test_slack_manifest_matches_the_routes():
+    from app.live import check
+    m = check.slack_manifest('https://v.test/')
+    assert m['oauth_config']['redirect_urls'] == ['https://v.test/auth/slack/callback']
+    assert m['oauth_config']['scopes']['user'] == routes.SLACK_USER_SCOPES
+    assert m['settings']['event_subscriptions']['request_url'] == 'https://v.test/slack/events'
+    assert not m['settings']['token_rotation_enabled']

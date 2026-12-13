@@ -1,39 +1,70 @@
 # Deploying Verdict
 
-One DigitalOcean droplet (Ubuntu 24.04, 2 GB), Caddy for HTTPS, uvicorn under systemd. The site runs live mode:
-the sign-in page, the setup screens and the real Slack and Google connectors (fill in their variables in
-`verdict.env`; see `../README.md`). Never set `DEV=1` here: dev mode has no sign-in.
+One small VM (Ubuntu 24.04, 2 GB; a DigitalOcean droplet is fine), Caddy for HTTPS, uvicorn under systemd. The site
+runs live mode: sign-in, the setup screens, and Chris's real Slack and Google. Never set `DEV=1` here: dev mode has no
+sign-in. All commands run from the repo root on your laptop.
 
-## Once
+| Script | What it does |
+|---|---|
+| `provision.sh root@<ip> <domain>` | Once per VM: packages, Caddy, Claude Code, firewall, user, systemd unit, `/etc/verdict/verdict.env` with fresh secrets |
+| `deploy.sh root@<ip>` | Ship the committed code, restart, run the readiness check |
+| `set-env.sh root@<ip> KEY=value …` | Change settings, restart, run the check (no arguments: just the check) |
+| `add-user.sh root@<ip> <name>` | Make a sign-in account; prints its password once |
 
-1. **Droplet:** Ubuntu 24.04, your SSH key. Note its IP.
-2. **DNS:** an `A` record `verdict.kalidasu.com → <IP>`. (Proxy off, if the domain is on Cloudflare, so Caddy can get
-   its certificate.)
-3. **On the droplet**, as root:
-   ```
-   apt update && apt install -y python3-venv caddy rsync
-   ufw allow OpenSSH && ufw allow 80 && ufw allow 443 && ufw --force enable
-   useradd --system --home /opt/verdict --shell /usr/sbin/nologin verdict
-   mkdir -p /opt/verdict /etc/verdict
-   ```
-4. **Config**, from your laptop at the repo root:
-   ```
-   scp server/deploy/Caddyfile root@<IP>:/etc/caddy/Caddyfile
-   scp server/deploy/verdict.service root@<IP>:/etc/systemd/system/
-   scp server/deploy/verdict.env.example root@<IP>:/etc/verdict/verdict.env   # then fill in SESSION_SECRET on the VM
-   ```
-5. **Accounts** (right before going live). On your laptop:
-   ```
-   cd server && .venv/bin/python -m app.auth chris builder > /tmp/users.htpasswd   # prints each password once
-   scp /tmp/users.htpasswd root@<IP>:/etc/verdict/users.htpasswd && rm /tmp/users.htpasswd
-   ```
-   Then on the VM: `chown root:verdict /etc/verdict/* && chmod 640 /etc/verdict/*`.
-6. **First deploy and start:**
-   ```
-   HACKATHON_DATA=/path/to/data server/deploy/deploy.sh root@<IP>
-   ssh root@<IP> 'systemctl daemon-reload && systemctl enable --now verdict && systemctl reload caddy'
-   ```
-7. Open `https://verdict.kalidasu.com`: the sign-in page.
+The readiness check (`python -m app.live.check`, run by the last three) lists every setting as `ok`, `warn` or `FAIL`.
+It also confirms the Google and Slack keys are accepted, without anyone signing in.
+
+## 1. The VM and the domain (5 minutes)
+
+1. Create the VM (Ubuntu 24.04, your SSH key). Note its IP.
+2. DNS: an `A` record `<domain> → <IP>`. If the domain is on Cloudflare, turn the proxy off so Caddy can get its
+   certificate.
+3. `server/deploy/provision.sh root@<IP> <domain>`
+4. `server/deploy/deploy.sh root@<IP>`. The check shows `FAIL` for Google and Slack until steps 2 and 3 are done.
+5. `server/deploy/add-user.sh root@<IP> chris`. This is the username and password Chris gets.
+
+`https://<domain>` now shows the sign-in page.
+
+## 2. Google (Gmail and Calendar; 10 minutes, in the browser)
+
+Done once, signed in as an admin of the equistamp.com Google Workspace, at https://console.cloud.google.com:
+
+1. **Project:** create one (for example "Verdict") inside the equistamp.com organization.
+2. **APIs:** APIs & Services → Library → enable **Gmail API** and **Google Calendar API**.
+3. **Consent screen:** Google Auth Platform → Get started. App name "Verdict", support email yours, **Audience:
+   Internal**. Internal means Google doesn't review the app and the sign-in never expires after 7 days, unlike a
+   "Testing" app.
+4. **Scopes** (Data access → Add or remove scopes): `openid`, `email`, `gmail.modify`, `gmail.send`,
+   `calendar.events`, `calendar.freebusy`.
+5. **Client:** Clients → Create client → **Web application**. Authorized redirect URI:
+   `https://<domain>/auth/google/callback`. To also try it on a laptop server, add
+   `http://localhost:8789/auth/google/callback`. Create it, then copy the client ID and secret.
+6. `server/deploy/set-env.sh root@<IP> GOOGLE_CLIENT_ID=… GOOGLE_CLIENT_SECRET=… GOOGLE_LOGIN_HINT=chris@equistamp.com`
+
+## 3. Slack (both workspaces; 5 minutes, in the browser)
+
+1. Print the app's manifest: `cd server && .venv/bin/python -m app.live.check slack-manifest https://<domain>`
+2. https://api.slack.com/apps → **Create New App → From a manifest** → pick the **EquiStamp** workspace → paste it
+   (JSON tab) → Create. The site must already be deployed (step 1), because Slack checks the events URL right away.
+   The manifest sets user scopes only (no bot), the redirect URL, events on Chris's behalf, and no token rotation.
+3. **Manage Distribution** → Activate Public Distribution. This lets the same app be installed in MAIP too. It isn't
+   a Marketplace listing and needs no review.
+4. From **Basic Information**, copy the Client ID, Client Secret and Signing Secret.
+5. `server/deploy/set-env.sh root@<IP> SLACK_CLIENT_ID=… SLACK_CLIENT_SECRET=… SLACK_SIGNING_SECRET=… SLACK_TEAMS=<EquiStamp team id>,<MAIP team id>`
+
+   Team ids start with `T`. Each is in its workspace's URL at https://app.slack.com (`/client/T…/`).
+
+In MAIP, a distributed app gets Slack's lowest history limit (one call a minute). Live messages aren't affected; only
+MAIP's first backfill is slow. See `../../BACKEND-PLAN.md` §2.
+
+## 4. The model and the mic
+
+- **Claude** (writes the cards): on your laptop run `claude setup-token`, then
+  `set-env.sh root@<IP> CLAUDE_CODE_OAUTH_TOKEN=…`. To try the site without it, `LLM=stub` writes placeholder cards.
+- **Mic** (voice notes are transcribed by OpenAI): `set-env.sh root@<IP> OPENAI_API_KEY=…`.
+
+When `set-env.sh root@<IP>` prints `ready`, send Chris the link and his credentials. The app takes him through
+connecting Google and both Slacks, Add to Home Screen, and notifications.
 
 ## Every update
 
@@ -41,10 +72,11 @@ the sign-in page, the setup screens and the real Slack and Google connectors (fi
 server/deploy/deploy.sh root@<IP>
 ```
 
-It copies the working tree, installs requirements, restarts, and checks `/login` answers. A restart takes a couple of
-seconds and replays the simulation from `SIM_START`; nobody is signed out.
+It deploys `HEAD`: only committed files, so nothing gitignored (the export, transcripts, eval data, keys) can reach
+the VM. The exception is `private/roster.md`, which tells the model who's who. The database, token key and Claude
+sign-in are kept across deploys, and nobody is signed out.
 
-Logs: `ssh root@<IP> journalctl -u verdict -f`. Add or remove an account: edit `/etc/verdict/users.htpasswd`; no
-restart needed.
+Logs: `ssh root@<IP> journalctl -u verdict -f`. To remove an account, delete its line from
+`/etc/verdict/users.htpasswd`. The change applies without a restart.
 
-When the demo is over, destroy the droplet (a powered-off droplet still bills).
+When the demo is over, destroy the VM: a powered-off droplet still bills.
