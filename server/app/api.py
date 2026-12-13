@@ -44,7 +44,8 @@ def dev_mode() -> bool:
     return os.environ.get('DEV', '').lower() in ('1', 'true', 'yes', 'on')
 
 PWA_DIR = Path(__file__).resolve().parents[2] / 'decision-cards'
-DATA_DIR = Path(__file__).resolve().parents[1] / 'data'
+# VERDICT_DATA: keep the data outside the code (a self-hosted install swaps the code folder on each update)
+DATA_DIR = Path(os.environ.get('VERDICT_DATA') or Path(__file__).resolve().parents[1] / 'data')
 TICK_S = 1.0
 # the signed-in account of the request being served (set by `WhoMiddleware`), which picks its app in live mode
 CURRENT_USER: contextvars.ContextVar[str | None] = contextvars.ContextVar('verdict_user', default=None)

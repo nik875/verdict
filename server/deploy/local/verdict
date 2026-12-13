@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# verdict: look after the Verdict install on this computer (made by install.sh).
+#
+#   verdict status                 is it running, where it's reachable
+#   verdict logs [server|tunnel]   follow a log (default: server)
+#   verdict restart
+#   verdict set KEY=value ...      change settings (verdict.env), restart, check
+#   verdict check                  the readiness check (what's set up, what's missing)
+#   verdict add-user NAME          a sign-in account; prints its password once
+#   verdict update [REF]           install another release (default: main); `verdict rollback` puts the last one back
+#   verdict url                    the public address (for TUNNEL=quick, the current trycloudflare one)
+#   verdict uninstall [--data]     stop and remove the services (and with --data, everything, the data included)
+set -euo pipefail
+VH="$(cd "$(dirname "$0")/.." && pwd)"
+ENV="$VH/verdict.env"
+OS=$(uname -s)
+get() { grep "^$1=" "$ENV" | tail -1 | cut -d= -f2-; }
+PORT=$(get PORT); PORT=${PORT:-8765}
+
+svc() {   # svc restart|stop|state NAME
+  if [ "$OS" = Darwin ]; then
+    case $1 in
+      restart) launchctl kickstart -k "gui/$(id -u)/com.verdict.$2" ;;
+      stop) launchctl bootout "gui/$(id -u)/com.verdict.$2" 2>/dev/null || true ;;
+      state) launchctl print "gui/$(id -u)/com.verdict.$2" 2>/dev/null | awk '/state =/{print $3; f=1; exit} END{if(!f) print "not loaded"}' ;;
+    esac
+  else
+    case $1 in
+      restart) systemctl --user restart "verdict-$2" ;;
+      stop) systemctl --user disable --now -q "verdict-$2" 2>/dev/null || true ;;
+      state) systemctl --user is-active "verdict-$2" || true ;;
+    esac
+  fi
+}
+
+url() {
+  if [ "$(get TUNNEL)" = quick ] && [ -z "$(get TUNNEL_TOKEN)" ]; then
+    grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' "$VH/logs/tunnel.log" 2>/dev/null | tail -1
+  else
+    get PUBLIC_URL
+  fi
+}
+
+check() { (set -a; . "$ENV"; set +a; cd "$VH/app/server" && "$VH/venv/bin/python" -m app.live.check); }
+
+cmd=${1:-status}; shift || true
+case $cmd in
+  status)
+    echo "release   $(cat "$VH/app/VERSION" 2>/dev/null || echo '?')"
+    code() { local c; c=$(curl -s -o /dev/null --max-time 10 -w '%{http_code}' "$1" || true); [ "$c" = 000 ] && echo "$2" || echo "http $c"; }
+    echo "server    $(svc state server)  $(code "http://127.0.0.1:$PORT/login" 'not answering')"
+    echo "tunnel    $(svc state tunnel)"
+    [ "$OS" = Darwin ] && echo "awake     $(svc state awake)"
+    u=$(url); echo "address   ${u:-none (only this computer)}"
+    if [ -n "$u" ]; then
+      echo "online    $(code "$u/login" 'not reachable from here')"
+    fi ;;
+  logs) tail -n 50 -f "$VH/logs/${1:-server}.log" ;;
+  restart) svc restart server; svc restart tunnel; echo restarted ;;
+  set)
+    [ $# -gt 0 ] || { echo 'usage: verdict set KEY=value ...' >&2; exit 2; }
+    tunnel=0
+    for kv in "$@"; do
+      k=${kv%%=*}; [[ "$kv" == *=* && "$k" =~ ^[A-Z_][A-Z0-9_]*$ ]] || { echo "not KEY=value: $kv" >&2; exit 2; }
+      tmp=$(mktemp "$VH/.env.XXXXXX"); grep -v "^$k=" "$ENV" > "$tmp" || true
+      printf '%s\n' "$kv" >> "$tmp"; chmod 600 "$tmp"; mv "$tmp" "$ENV"
+      case $k in TUNNEL*|PORT) tunnel=1 ;; esac
+    done
+    svc restart server; [ $tunnel = 1 ] && svc restart tunnel
+    sleep 3; check || true ;;
+  check) check ;;
+  add-user)
+    n=${1:?usage: verdict add-user NAME}
+    grep -q "^$n:" "$VH/users.htpasswd" && { echo "$n already has an account" >&2; exit 1; }
+    (cd "$VH/app/server" && "$VH/venv/bin/python" -m app.auth "$n" 2>&1 >> "$VH/users.htpasswd" | grep -v SESSION_SECRET) ;;
+  update) VERDICT_REF=${1:-main} VERDICT_HOME="$VH" bash "$VH/app/server/deploy/local/install.sh" ;;
+  rollback)
+    [ -d "$VH/app.prev" ] || { echo 'no previous release to go back to' >&2; exit 1; }
+    mv "$VH/app" "$VH/app.bad"; mv "$VH/app.prev" "$VH/app"; mv "$VH/app.bad" "$VH/app.prev"
+    svc restart server
+    for _ in $(seq 30); do curl -fs -o /dev/null "http://127.0.0.1:$PORT/login" && break; sleep 1; done
+    echo "back on $(cat "$VH/app/VERSION" 2>/dev/null)" ;;
+  url) url ;;
+  uninstall)
+    for s in server tunnel awake; do svc stop $s; done
+    rm -f "$HOME/Library/LaunchAgents/com.verdict."*.plist "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/verdict-"*.service
+    [ "$OS" = Darwin ] || systemctl --user daemon-reload
+    if [ "${1:-}" = --data ]; then rm -rf "$VH"; echo "removed Verdict and its data"
+    else echo "services removed; the data is still in $VH (verdict uninstall --data removes it)"; fi ;;
+  *) sed -n '2,15p' "$0"; exit 2 ;;
+esac

@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# The Verdict server, as the service runs it: the settings from verdict.env, bound to this computer only (the tunnel
+# is the way in from outside).
+VH="$(cd "$(dirname "$0")/.." && pwd)"
+set -a; . "$VH/verdict.env"; set +a
+cd "$VH/app/server" || exit 1
+exec "$VH/venv/bin/uvicorn" app.api:app --host 127.0.0.1 --port "${PORT:-8765}" --proxy-headers

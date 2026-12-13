@@ -1,0 +1,81 @@
+# Verdict on your own Mac
+
+The other way to run Verdict (the first is the hosted VM in `../README.md`): the server runs on the user's Mac, so
+their messages, cards and Slack tokens never leave it. A Cloudflare tunnel gives it an HTTPS address for the phone app
+and Slack, and Cloudflare Access only lets the allowed email addresses through. The cards are written by the Mac
+owner's own Claude Code sign-in.
+
+The trade-off: it works only while the Mac is awake and online. The installer keeps a plugged-in Mac from sleeping
+(`caffeinate -s`); a closed laptop on battery sleeps, and the phone app can't reach it until it wakes.
+
+| File | What it is |
+|---|---|
+| `install.sh` | Install or update, run on the Mac as its user (no sudo). Also runs on Linux (systemd user services) for testing in a VM |
+| `verdict` | The command it installs: `status`, `logs`, `set KEY=value`, `check`, `add-user`, `update [ref]`, `rollback`, `url`, `uninstall` |
+| `run-server`, `run-tunnel` | What the services run |
+| `tunnel.sh` | Run once by whoever holds the Cloudflare zone: creates the tunnel, its DNS name and the Access policy; prints the tunnel token |
+
+## What the Mac needs
+
+macOS (Apple silicon or Intel), signed in to the user's account, online. Nothing else: the installer brings its own
+Python (uv) and cloudflared, and installs Claude Code only if it can't find an existing one. No Homebrew, Xcode or
+admin rights.
+
+Everything goes in `~/Library/Application Support/Verdict` (code, data, settings, logs), plus three login items in
+`~/Library/LaunchAgents/com.verdict.{server,tunnel,awake}.plist`. The server listens on `127.0.0.1:8765` only.
+
+## Setup
+
+1. **The tunnel** (on any machine, with a Cloudflare API token for the zone; scopes listed in `tunnel.sh`):
+
+   ```
+   CF_API_TOKEN=… CF_ACCOUNT_ID=… server/deploy/local/tunnel.sh verdict-chris.example.com chris@example.com
+   ```
+
+   It prints the tunnel token. `/slack/events` bypasses Access (Slack proves itself with the signing secret).
+
+2. **The Slack app** (in the browser, about 5 minutes). This deployment needs its own app, because Slack sends events
+   to one URL:
+
+   ```
+   cd server && .venv/bin/python -m app.live.check slack-manifest https://verdict-chris.example.com bot
+   ```
+
+   At https://api.slack.com/apps: Create New App → From a manifest → the workspace → paste it. The manifest asks for
+   read-only user scopes (the user's own token can't post or change anything) and a **Verdict** bot that can only
+   post (`chat:write`, `chat:write.public`). Copy the Client ID, Client Secret and Signing Secret. A workspace that
+   requires admin approval for apps needs that approval before the user can connect it.
+
+3. **The install** (on the Mac, in Terminal, as the user):
+
+   ```
+   curl -fsSL https://raw.githubusercontent.com/nik875/verdict/main/server/deploy/local/install.sh | \
+     VERDICT_USER=chris TUNNEL_TOKEN=… PUBLIC_URL=https://verdict-chris.example.com \
+     SLACK_CLIENT_ID=… SLACK_CLIENT_SECRET=… SLACK_SIGNING_SECRET=… bash
+   ```
+
+   It prints the sign-in password once. If Claude Code isn't signed in yet, run `claude` once and sign in.
+
+4. `~/Library/Application\ Support/Verdict/bin/verdict status` shows `online http 200` once the tunnel is up (a
+   request from outside first passes Access, so expect Cloudflare's sign-in page at the address in a browser).
+
+Then the user opens the address on their phone: the Cloudflare email code, then Verdict's sign-in, Connect Slack, Add
+to Home Screen, notifications.
+
+## How sending works here (`SLACK_SEND=bot`)
+
+- A reply in a **public channel** (or a thread in one) is posted by the Verdict bot, as "*Name:* text".
+- A reply in a **DM, group DM or private channel** can't come from a bot: after the swipe the app shows "Send this in
+  Slack", and one tap copies the text and opens that conversation in Slack.
+- Google is off (`GOOGLE=off`): no Gmail or Calendar.
+
+## Updates
+
+Nothing updates on its own. `verdict update` installs the latest `main` (or `verdict update <tag>`), keeping the data
+and settings; `verdict rollback` puts the previous release back.
+
+## Testing without Cloudflare or Claude
+
+`TUNNEL=quick LLM=stub` gives a throwaway `https://<random>.trycloudflare.com` address (it changes when the tunnel
+restarts; `verdict url` shows the current one, then `verdict set PUBLIC_URL=…`) and placeholder cards. This is how the
+installer is tested in a Linux VM.
