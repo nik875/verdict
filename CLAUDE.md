@@ -27,6 +27,13 @@ Several Claude sessions work on this repo at once. These rules keep their work f
 - If another agent's branch has unlanded work and that agent is gone, land the work if it is ready. If it is not
   ready, tell the user.
 
+## The only server the user looks at is origin/main on :8787
+
+`scripts/serve-main.sh` runs a supervisor that serves `origin/main` on `http://localhost:8787` and restarts it whenever
+`origin/main` moves (`status`, `logs`, `start`, `stop`). Don't start your own server on 8787, and don't point the user
+at a server running from a worktree or branch on any port. To show the user a change, land it on main; it is live on
+:8787 within about 15 seconds. Run throwaway servers for your own testing on another port, and don't present them.
+
 ## The repo is public: never commit private data
 
 `.gitignore` lists everything private: the hackathon export, transcripts, eval gold and runs, derived analysis and
