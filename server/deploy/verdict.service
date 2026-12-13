@@ -1,0 +1,16 @@
+# /etc/systemd/system/verdict.service
+[Unit]
+Description=Verdict decision app
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=verdict
+WorkingDirectory=/opt/verdict/server
+EnvironmentFile=/etc/verdict/verdict.env
+ExecStart=/opt/verdict/server/.venv/bin/uvicorn app.api:app --host 127.0.0.1 --port 8765 --proxy-headers
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

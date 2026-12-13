@@ -1,0 +1,5 @@
+# /etc/caddy/Caddyfile: HTTPS for the app, with a certificate Caddy gets and renews on its own.
+verdict.kalidasu.com {
+	encode gzip
+	reverse_proxy 127.0.0.1:8765
+}
