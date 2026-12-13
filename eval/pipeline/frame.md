@@ -63,7 +63,8 @@ In every other case, `resolution` is null.
   - `intro`;
   - `general`.
 - `title`: at most 8 words, naming the matter.
-- `summary`: EXACTLY two short sentences (about 15 words each), complete and never cut off. It is a briefing
+- `summary`: EXACTLY two short sentences (about 15 words each), at most 280 characters in all (a tweet), complete
+  and never cut off. It is a briefing
   **addressed to Chris himself**: write in the second person ("you", "your"), never "Chris" or "he". It tells him
   what the decision is about; it does not recite or quote the messages. First, who wants what from him, in your own
   words ("Dana Reyes wants to book an intro call with you about your raise."). Second, the key fact or constraint he

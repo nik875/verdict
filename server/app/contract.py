@@ -37,7 +37,8 @@ def _load():
     K = types.SimpleNamespace(ROSTER=corpus['ROSTER'])
     fr_path = os.path.join(EVAL, 'pipeline', 'frame.py')
     frame = _constants(fr_path, {'HERE', 'PROMPT_VERSION', 'SYSTEM', 'VERBS', 'TYPES', 'ACTION', 'OPTION', 'CARD',
-                                 'SCHEMA', 'REVIEW_SYSTEM', 'REVIEW_SCHEMA', 'REVISE_NOTE'},
+                                 'SCHEMA', 'REVIEW_SYSTEM', 'REVIEW_SCHEMA', 'REVISE_NOTE',
+                                 'SUMMARY_MAX', 'SHORTEN_NOTE'},
                        {'os': os, 'K': K, '__file__': fr_path})
     st_path = os.path.join(EVAL, 'stream.py')
     stream = _constants(st_path, {'HERE', 'ROUTE_VERSION', 'ROUTE_SYSTEM', 'ROUTE_SCHEMA'},
@@ -52,5 +53,6 @@ _corpus, _frame, _stream, _voice = _load()
 ROSTER = _corpus['ROSTER']
 FRAME_VERSION, FRAME_SYSTEM, FRAME_SCHEMA = _frame['PROMPT_VERSION'], _frame['SYSTEM'], _frame['SCHEMA']
 REVIEW_SYSTEM, REVIEW_SCHEMA, REVISE_NOTE = _frame['REVIEW_SYSTEM'], _frame['REVIEW_SCHEMA'], _frame['REVISE_NOTE']
+SUMMARY_MAX, SHORTEN_NOTE = _frame['SUMMARY_MAX'], _frame['SHORTEN_NOTE']
 ROUTE_VERSION, ROUTE_SYSTEM, ROUTE_SCHEMA = _stream['ROUTE_VERSION'], _stream['ROUTE_SYSTEM'], _stream['ROUTE_SCHEMA']
 VOICE_SYSTEM, VOICE_SCHEMA = _voice['VOICE_SYSTEM'], _voice['VOICE_SCHEMA']

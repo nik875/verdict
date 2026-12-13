@@ -85,3 +85,34 @@ def test_model_slot():
     assert model_slot({'slot_start': None, 'slot_minutes': None}) is None
     assert model_slot({'slot_start': 'noon', 'slot_minutes': 30}) is None
     assert model_slot({'slot_start': '2026-12-10 25:00', 'slot_minutes': 30}) is None
+
+
+class Seq:
+    """Answers the writer with each card in turn; the reviewer finds nothing."""
+    def __init__(self, cards):
+        self.cards, self.calls = list(cards), []
+
+    def call(self, system, user, schema, model='sonnet'):
+        self.calls.append((system, user, model))
+        if system == C.REVIEW_SYSTEM:
+            return {'problems': []}
+        return {'is_ask': True, 'ask_reason': '', 'resolution': None, 'card': copy.deepcopy(self.cards.pop(0))}
+
+
+def test_long_summary_is_sent_back_until_it_fits(sim):
+    long = dict(CARD, summary='x' * (C.SUMMARY_MAX + 1))
+    short = dict(CARD, summary='Short enough.')
+    llm = Seq([long, long, short])
+    out = Pipeline(sim.db, sim.app.conn, llm, None)._frame(_msgs(sim))
+    assert out['card']['summary'] == 'Short enough.'
+    writes = [u for s, u, _ in llm.calls if s == C.FRAME_SYSTEM]
+    assert len(writes) == 3 and writes[1].startswith(writes[0]) and writes[2].startswith(writes[1])
+    assert f'{C.SUMMARY_MAX + 1} characters' in writes[1]
+
+
+def test_summary_still_long_after_the_tries_is_kept_whole(sim):
+    long = dict(CARD, summary='y' * (C.SUMMARY_MAX + 5))
+    llm = Seq([long] * 5)
+    out = Pipeline(sim.db, sim.app.conn, llm, None)._frame(_msgs(sim))
+    assert out['card']['summary'] == long['summary']   # never cut
+    assert sum(s == C.FRAME_SYSTEM for s, _, _ in llm.calls) == 3

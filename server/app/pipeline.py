@@ -70,6 +70,9 @@ def frame_input(db, msgs: list[dict], existing: dict | None = None) -> str:
     return s
 
 
+SHORTEN_TRIES = 2   # times a summary over the limit goes back to the writer
+
+
 def card_text(card: dict, known: list[str] = ()) -> str:
     """The card as Chris reads it, for the second reader: summary and options, never the messages. `known`: the
     senders Chris corresponds with regularly, whom the card names without an introduction."""
@@ -196,30 +199,46 @@ class Pipeline:
         `user`: the frame input, when the caller built it already (the simulation's look-ahead)."""
         user = user or frame_input(self.db, msgs[-FRAME_MAX:], existing)
         out = self.llm.call(C.FRAME_SYSTEM, user, C.FRAME_SCHEMA, model=self.frame_model)
+        convo = user   # every follow-up appends to this, so the cached prefix holds
         card = out.get('card') if out.get('is_ask') else None
-        if not card or self.review_model == 'off':
-            return out
+        problems = []
+        if card and self.review_model != 'off':
+            try:
+                known = [n for n in dict.fromkeys(m['sender'] for m in msgs[-FRAME_MAX:] if not m['is_chris'])
+                         if ': regular.' in people_line(self.db, n, msgs[0]['ts'])] + self._colleagues(card)
+                problems = self.llm.call(C.REVIEW_SYSTEM, card_text(card, known), C.REVIEW_SCHEMA,
+                                         model=self.review_model).get('problems') or []
+            except Exception as e:  # noqa: BLE001 - a failed review never holds a card back
+                print(f'review failed: {e!r}', flush=True)
+        if problems:
+            convo += C.REVISE_NOTE.format(draft=json.dumps(card, indent=1, ensure_ascii=False), problems='\n'.join(
+                f"- {p['where']}: {p['issue']} ({p['ask']})" for p in problems))
+            out = self._again(convo, out)
+            out['card'].setdefault('review', problems)
+        # too long for a glance: back to the writer, never cut
+        for _ in range(SHORTEN_TRIES):
+            card = out.get('card') if out.get('is_ask') else None
+            if not card or len(card.get('summary') or '') <= C.SUMMARY_MAX:
+                break
+            convo += C.SHORTEN_NOTE.format(draft=json.dumps(card, indent=1, ensure_ascii=False),
+                                           n=len(card['summary']), max=C.SUMMARY_MAX)
+            prev = out
+            out = self._again(convo, out)
+            if out is prev:
+                break
+            if problems:
+                out['card'].setdefault('review', problems)
+        return out
+
+    def _again(self, convo: str, out: dict) -> dict:
+        """The writer's next card for the conversation so far, or `out` if the call fails or drops the card: the
+        follow-ups are about wording, not whether to ask."""
         try:
-            known = [n for n in dict.fromkeys(m['sender'] for m in msgs[-FRAME_MAX:] if not m['is_chris'])
-                     if ': regular.' in people_line(self.db, n, msgs[0]['ts'])] + self._colleagues(card)
-            problems = self.llm.call(C.REVIEW_SYSTEM, card_text(card, known), C.REVIEW_SCHEMA,
-                                     model=self.review_model).get('problems') or []
-        except Exception as e:  # noqa: BLE001 - a failed review never holds a card back
-            print(f'review failed: {e!r}', flush=True)
-            return out
-        if not problems:
-            return out
-        note = C.REVISE_NOTE.format(draft=json.dumps(card, indent=1, ensure_ascii=False), problems='\n'.join(
-            f"- {p['where']}: {p['issue']} ({p['ask']})" for p in problems))
-        try:
-            again = self.llm.call(C.FRAME_SYSTEM, user + note, C.FRAME_SCHEMA, model=self.frame_model)
-        except Exception as e:  # noqa: BLE001 - keep the draft
+            again = self.llm.call(C.FRAME_SYSTEM, convo, C.FRAME_SCHEMA, model=self.frame_model)
+        except Exception as e:  # noqa: BLE001 - keep what we have
             print(f'revision failed: {e!r}', flush=True)
             return out
-        if not (again.get('is_ask') and again.get('card')):   # the review is about wording, not whether to ask
-            return out
-        again['card']['review'] = problems
-        return again
+        return again if again.get('is_ask') and again.get('card') else out
 
     def build_content(self, card_id: str, conv_id: str, framed: dict, msgs: list[dict], prev: dict | None = None):
         ctx = card_context(self.db, conv_id)
