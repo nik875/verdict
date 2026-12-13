@@ -65,10 +65,10 @@ def test_decide_undo_redecide_send(env):
 def test_fill_placeholder_over_http(env):
     sim, client = env
     ch, c = _ask(sim, client, 'When can you meet next week?')
-    assert c['options']['left']['placeholders'] == ['[your time]']
+    assert c['options']['left']['placeholders'] == ['[time]']
     r = client.post(f"/api/cards/{c['id']}/decide", json={'choice': 'left'})
-    assert r.status_code == 422 and r.json()['detail']['unfilled'] == ['[your time]']
-    r = client.post(f"/api/cards/{c['id']}/decide", json={'choice': 'left', 'fills': {'[your time]': 'Tue 2pm'}})
+    assert r.status_code == 422 and r.json()['detail']['unfilled'] == ['[time]']
+    r = client.post(f"/api/cards/{c['id']}/decide", json={'choice': 'left', 'fills': {'[time]': 'Tue 2pm'}})
     assert r.status_code == 200
 
 

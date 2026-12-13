@@ -104,10 +104,10 @@ def test_full_day_runs_clean(sim):
         sim.tick(300)
         for c in sim.cards(state='open'):
             try:
-                sim.actions.decide(c['id'], 'left', fills={'[your time]': 'Tuesday 2pm'})
+                sim.actions.decide(c['id'], 'left', fills={'[time]': 'Tuesday 2pm'})
                 decided += 1
-            except Exception as e:   # blocked or unresolvable cards stay open
-                assert getattr(e, 'status', None) in (409, 422), e
+            except Exception as e:   # blocked, unresolvable or option-less cards stay open
+                assert getattr(e, 'status', None) in (400, 409, 422), e
     sim.tick(10)
     states = collections.Counter(r['state'] for r in sim.db.all('SELECT state FROM cards'))
     assert decided > 0 and states['decided'] >= decided - states['open']

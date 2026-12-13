@@ -3,7 +3,7 @@ schema, built from simple rules over the same prompt text the real model would g
 end to end without spending anything. It is not meant to be good, only predictable:
 
 - frame: an inbound line with a question mark or a request phrase is an ask. "never mind" / "all sorted" /
-  "handled" in the newest line, on a re-frame, withdraws the card. A "when" question gets a [your time]
+  "handled" in the newest line, on a re-frame, withdraws the card. A "when" question gets a [time]
   placeholder.
 - route: new messages join the newest open card in the conversation; otherwise the newest card of any state (a
   question on a decided card needs a new decision); otherwise none.
@@ -113,7 +113,7 @@ class StubLLM:
         reply_to = asker if (ttype == 'dm' or src == 'email') else chat
         where = 'directly' if ttype == 'dm' or src == 'email' else f'in {chat}'
         title = f'{_first(asker)} needs your answer'
-        yes = 'Yes, [your time] works.' if re.search(r'\bwhen\b', ask['body'], re.I) else 'Yes, go ahead.'
+        yes = 'Yes, [time] works.' if re.search(r'\bwhen\b', ask['body'], re.I) else 'Yes, go ahead.'
         card = {
             'type': 'general', 'title': title, 'asker': asker, 'deadline': None, 'deadline_quote': None,
             'summary': f'{asker} messaged you {where} and needs your answer. Decide whether to reply yourself or hand it off.',

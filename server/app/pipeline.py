@@ -70,6 +70,7 @@ def frame_input(db, msgs: list[dict], existing: dict | None = None) -> str:
     return s
 
 
+BLANK = re.compile(r'\[[^\[\]\n]{1,60}\]')   # same rule as actions.PLACEHOLDER
 FIX_TRIES = 2   # times a card breaking a hard rule (summary length, a send that can't go) goes back to the writer
 
 
@@ -244,12 +245,18 @@ class Pipeline:
         return out
 
     def _blocked(self, card: dict, ctx: dict) -> list[str]:
-        """Why any of the card's suggested sends can't go: an unknown person or chat, a service not connected."""
+        """Why any of the card's suggested sends can't go: an unknown person or chat, a service not connected, or a blank
+        left for Chris to fill in (only `[time]` is allowed: the app's time picker fills it)."""
         out = []
         for o in card.get('options') or []:
+            name = o.get('short') or o.get('label')
             for a in resolve_all(self.db, self.conn, ctx, o.get('actions') or []):
                 if a.get('blocked'):
-                    out.append(f"- \"{o.get('short') or o.get('label')}\": {a['verb']} to \"{a.get('to')}\": {a['blocked']}")
+                    out.append(f"- \"{name}\": {a['verb']} to \"{a.get('to')}\": {a['blocked']}")
+                blanks = [b for b in BLANK.findall(a.get('text') or '') if b.lower() != '[time]']
+                if blanks:
+                    out.append(f"- \"{name}\": {a['verb']} to \"{a.get('to')}\" leaves {', '.join(blanks)} for Chris to "
+                               "fill in; the app never asks him to fill anything in")
         return out
 
     def _again(self, convo: str, out: dict) -> dict:

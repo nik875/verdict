@@ -8,7 +8,7 @@ import corpus as K
 import llm
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-PROMPT_VERSION = 'frame-v11'
+PROMPT_VERSION = 'frame-v12'
 SYSTEM = open(os.path.join(HERE, 'frame.md')).read().replace('{ROSTER}', K.ROSTER)
 
 VERBS = ['slack', 'discord', 'whatsapp', 'linkedin', 'x', 'email', 'calendar']
@@ -53,8 +53,8 @@ SHORTEN_NOTE = ("The summary is {n} characters; the limit is {max}. Cut it to at
 # A suggested send the app can't deliver (a person or chat it can't find, a service not connected) makes the option
 # invalid: it goes back with the reason. Still invalid after the tries, the card shows no options.
 BLOCKED_NOTE = ("These suggested sends can't go:\n{problems}\nUse the exact name of a person or chat from the "
-                "conversation or the roster, or another connected way to reach them. If nobody reachable can do it, "
-                "give no options.")
+                "conversation or the roster, or another connected way to reach them. Write every send complete: the "
+                "only blank allowed is [time]. If no option can work without one, give no options.")
 
 SCHEMA = {'type': 'object', 'additionalProperties': False, 'required': ['is_ask', 'ask_reason', 'resolution', 'card'],
           'properties': {'is_ask': {'type': 'boolean'}, 'ask_reason': {'type': 'string'},

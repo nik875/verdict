@@ -143,3 +143,16 @@ def test_send_to_someone_unknown_is_sent_back_with_the_reason(sim):
     llm = Seq([bad] * 5)
     out = Pipeline(sim.db, sim.app.conn, llm, None)._frame(_msgs(sim))
     assert out['card']['options'] == []
+
+
+def test_blank_for_chris_to_fill_is_sent_back(sim):
+    """Only [time] (filled by the time picker) may be left blank; anything else goes back to the writer."""
+    bad = copy.deepcopy(CARD)
+    bad['options'][1]['actions'] = [{'verb': 'calendar', 'to': 'me', 'text': 'Here it is: [attach utility bill]'}]
+    ok = copy.deepcopy(CARD)
+    ok['options'][1]['actions'] = [{'verb': 'calendar', 'to': 'me', 'text': 'Will send it [time].'}]
+    llm = Seq([bad, ok])
+    out = Pipeline(sim.db, sim.app.conn, llm, None)._frame(_msgs(sim))
+    assert out['card']['options'] == ok['options']
+    writes = [u for s, u, _ in llm.calls if s == C.FRAME_SYSTEM]
+    assert len(writes) == 2 and '[attach utility bill] for Chris to fill in' in writes[1]

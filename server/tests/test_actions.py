@@ -113,8 +113,8 @@ def test_placeholder_must_be_filled(sim):
     ch, c = _ask(sim, 'When can you meet next week?')
     with pytest.raises(ActionError) as e:
         sim.actions.decide(c['id'], 'left')
-    assert e.value.status == 422 and e.value.detail['unfilled'] == ['[your time]']
-    sim.actions.decide(c['id'], 'left', fills={'[your time]': 'Tuesday 2pm'})
+    assert e.value.status == 422 and e.value.detail['unfilled'] == ['[time]']
+    sim.actions.decide(c['id'], 'left', fills={'[time]': 'Tuesday 2pm'})
     sim.tick(6)
     assert _posted(sim)[0].text.startswith('Yes, Tuesday 2pm works.')
 
