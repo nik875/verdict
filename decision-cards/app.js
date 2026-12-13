@@ -20,7 +20,8 @@ let DECISIONS = [];   // open cards, in the shape the deck draws (server/app/ui.
 const DRAFTS = {};    // demo-only lookup of full drafts; from the server, an action's `what` is already the full text
 let CALENDAR = {};    // busy blocks per local day: { 'YYYY-MM-DD': [{ s, e, t }] }, minutes from midnight Central
 let WORKING = false;   // live: the server is still reading messages or framing cards, so an empty deck isn't final yet
-let NOW = { day: '', m: 0 };   // the server's clock (simulated in the demo), Central
+let NOW = { day: '', m: 0 };
+let PROCESSED = null; // messages the app has read since install, for the end screen   // the server's clock (simulated in the demo), Central
 
 async function api(path, body) {
   const r = await fetch(path, body === undefined ? {} : {
@@ -47,6 +48,7 @@ async function loadDeck() {
   WORKING = !!r.working;
   const [day, t] = r.now_local.split('T');
   NOW = { day, m: +t.slice(0, 2) * 60 + +t.slice(3, 5) };
+  if (r.processed != null) PROCESSED = r.processed;
   return r.cards;
 }
 async function loadCalendar() {
@@ -1184,10 +1186,8 @@ function finish() {
   app.classList.add('finished');
   renderDeck();
   const rs = S.results.filter(Boolean);
-  const secs = Math.round((performance.now() - S.t0) / 1000);
   const decided = rs.filter(r => r.kind === 'played');
   const msgs = rs.filter(r => r.chosen && r.kind !== 'undone').reduce((n, r) => n + r.chosen.actions.filter(a => a.ch !== 'calendar').length, 0);
-  const time = secs >= 60 ? `${Math.floor(secs / 60)}m ${secs % 60}s` : `${secs}s`;
   const canPush = 'Notification' in window && 'serviceWorker' in navigator && 'PushManager' in window && Notification.permission !== 'granted';
   const outcome = r => r.kind === 'self' ? 'Dismissed · left unread for you' : r.kind === 'undone' ? 'Undone · back in your deck' : r.chosen.title;
   const end = document.createElement('section');
@@ -1203,7 +1203,7 @@ function finish() {
     ${rs.length ? `<div class="end-stats">
       <div class="stat"><b>${decided.length}</b><span>decided</span></div>
       <div class="stat"><b>${msgs}</b><span>messages sent</span></div>
-      <div class="stat"><b>${time}</b><span>total</span></div>
+      ${PROCESSED != null ? `<div class="stat"><b>${PROCESSED.toLocaleString('en-US')}</b><span>messages processed</span></div>` : ''}
     </div>` : '<p class="end-sub">New decisions show up here, and on your lock screen if notifications are on.</p>'}
     <div class="end-list">
       ${rs.map((r, i) => `<div class="end-row" style="animation-delay:${1.2 + i * 0.1}s">
@@ -1652,7 +1652,7 @@ window.runTutorial = async function runTutorial({ setup = false } = {}) {
   deckSlot.innerHTML = '';
   app.classList.remove('finished');
   app.classList.add('in-tutorial');
-  S = { i: 0, results: [], active: null, wild: null, locked: true, t0: performance.now(), seen, tutorial: true };
+  S = { i: 0, results: [], active: null, wild: null, locked: true, seen, tutorial: true };
   const bar = document.createElement('div');
   bar.className = 'tut-bar';
   bar.innerHTML = '<span>Tutorial · nothing is sent</span><button type="button" class="tut-skip">Skip</button>';
@@ -1715,7 +1715,7 @@ async function start() {
     app.classList.remove('finished');
     deckSlot.innerHTML = '';
     const seen = S ? S.seen : new Set();
-    S = { i: 0, results: [], active: null, wild: null, locked: true, t0: performance.now(), seen };
+    S = { i: 0, results: [], active: null, wild: null, locked: true, seen };
     renderCount();
     sizeFx();
     $('#loader').hidden = true;

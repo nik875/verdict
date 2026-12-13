@@ -369,3 +369,12 @@ def test_deck_says_working_until_new_messages_are_framed(live):
     assert c.get('/api/deck').json()['working'] is True           # a message waits for the pipeline
     a.db.x('UPDATE messages SET handled=1')
     assert c.get('/api/deck').json()['working'] is False
+
+
+def test_deck_counts_messages_processed_since_install(live):
+    a, c = live
+    assert c.get('/api/deck').json()['processed'] == 0
+    for i, (chris, handled) in enumerate([(0, 1), (0, 1), (1, 1), (0, 0)]):   # Chris's own and pending don't count
+        a.db.x("INSERT INTO messages (id, source, account, conv_id, sender, is_chris, ts, text, handled) "
+               "VALUES (?, 'slack', 'slack:T1', 'D1', 'Ann', ?, '2026-12-13T12:00:00.000Z', 'hi', ?)", (f'm{i}', chris, handled))
+    assert c.get('/api/deck').json()['processed'] == 2

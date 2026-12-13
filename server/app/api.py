@@ -208,8 +208,10 @@ def create_app(sim=None, ticker: bool = True, signing_secret: str | None = None,
             working = s.engine.inbox is not None and (
                 s.db.one('SELECT 1 FROM messages WHERE handled=0 LIMIT 1') is not None
                 or any(s.db.get(f"backfill:{a['key']}") == 'running' for a in s.vault.list()))
+            # every message to Chris the app has read since it was installed (the end screen's "messages processed")
+            processed = s.db.one('SELECT COUNT(*) AS n FROM messages WHERE is_chris=0 AND handled=1')['n']
         return {'now': iso(s.clock.now()), 'now_local': local(s.clock.now()).isoformat(timespec='minutes'),
-                'cards': cards, 'working': working}
+                'cards': cards, 'working': working, 'processed': processed}
 
     @api.get('/api/cards/{cid}')
     def card(cid: str):
