@@ -73,6 +73,10 @@ Dev mode (the simulation):
 - `JIT_BUFFER` (default 3): the deck cap. Every batch is framed as soon as it closes, newest first, with up to 8
   conversations' model calls at once. New cards wait hidden (`queued`); the newest are shown while the deck has room.
   The backlog from before install fills it only to one short of the cap, so new arrivals have room. `0`: no cap.
+- `SELF_ONLY=1`: hidden safety switch for trying the app on your own accounts. Slack and Gmail clients are wrapped
+  (`app/live/guard.py`) so only sends to the connected owner go out: Slack only into the owner's own DM, email only to
+  the owner's address, calendar events only without attendees, any other write refused. Refused sends are recorded
+  on the outbox row as `withheld` and the card finishes normally. The server logs `SELF_ONLY is on` at start.
 - `PUSH=off`: no Web Push. Otherwise VAPID keys are created in `data/vapid`.
 - `SLACK_SIGNING_SECRET`: checks signatures on `/slack/events`.
 - `LLM=claude`: frame, route and voice go to the real model through `claude -p` (`app/claude_cli.py`), the same call

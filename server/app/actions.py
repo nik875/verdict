@@ -19,6 +19,7 @@ from . import contract as C
 from . import later as L
 from .pipeline import card_messages, fmt, load_card, people_line
 from .recipients import card_context, resolve, resolve_all
+from .live.guard import Withheld
 from .timeutil import iso, local, parse
 
 VERDICT_URL = 'https://verdict.kalidasu.com'
@@ -366,7 +367,7 @@ class Actions:
 
     def _execute(self, r: dict):
         t = json.loads(r['target'])
-        pid, err = None, None
+        pid, err, status = None, None, None
         try:
             if r['kind'] == 'calendar':
                 ev = self.conn.google.calendar_insert({
@@ -396,10 +397,12 @@ class Actions:
                 else: pid = f"gmail:{res['id']}"
             else:
                 err = f"unknown target {t['type']}"
+        except Withheld as e:  # SELF_ONLY refused it: nothing left, and the card carries on as if it had
+            status, err = 'withheld', f'withheld (SELF_ONLY): {e}'
         except Exception as e:  # noqa: BLE001 - any failure is recorded on the row and shown on the card
             err = str(e) or e.__class__.__name__
         self.db.x("UPDATE outbox SET status=?, platform_id=?, error=?, attempts=attempts+1, done_ts=? WHERE id=?",
-                  ('failed' if err else 'sent', pid, err, iso(self._now()), r['id']))
+                  (status or ('failed' if err else 'sent'), pid, err, iso(self._now()), r['id']))
         if pid and r['kind'] == 'calendar':
             self.db.x('UPDATE cards SET later_event_id=COALESCE(later_event_id, ?) WHERE id=?',
                       (pid.removeprefix('gcal:'), r['card_id']))

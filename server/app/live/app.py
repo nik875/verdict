@@ -19,6 +19,7 @@ from ..push import Push, RecordingSender
 from ..timeutil import RealClock, iso
 from . import google_http
 from .google_http import GoogleHTTP
+from .guard import SelfOnlyGoogle, SelfOnlySlack
 from .slack_http import SlackHTTP
 from .vault import Vault, load_key
 
@@ -34,6 +35,8 @@ class Config:
         # the workspaces Chris should connect, in order (EquiStamp, MAIP); preselected on "Connect another workspace"
         self.slack_teams = [t.strip() for t in (env.get('SLACK_TEAMS') or '').split(',') if t.strip()]
         self.google_login_hint = env.get('GOOGLE_LOGIN_HINT') or None
+        # hidden safety switch: nothing is sent to anyone but the connected accounts' owner (live/guard.py)
+        self.self_only = (env.get('SELF_ONLY') or '').strip().lower() in ('1', 'true', 'yes', 'on')
 
     @property
     def google_ready(self) -> bool:
@@ -60,6 +63,8 @@ class LiveApp:
         self.actions = self.engine.actions
         self.slack_factory, self.google_factory = slack_factory, google_factory
         self.background = background
+        if self.config.self_only:
+            print('SELF_ONLY is on: sends to anyone but the owner are withheld', file=sys.stderr, flush=True)
         for a in self.vault.list():
             try:
                 self._attach(a['key'], self.vault.secret(a['key']) or {})
@@ -78,10 +83,14 @@ class LiveApp:
             prof = g.gmail_profile()
             if 'emailAddress' not in prof:
                 raise RuntimeError(prof.get('error', {}).get('message', 'Gmail profile unavailable'))
+            if self.config.self_only:
+                g = SelfOnlyGoogle(g)
             with self.engine.lock:
                 self.conn.set_google(g, prof['emailAddress'])
             return 'email:' + prof['emailAddress'], prof['emailAddress']
         client = self.slack_factory(secret['token'])
+        if self.config.self_only:
+            client = SelfOnlySlack(client)
         with self.engine.lock:
             sa = self.conn.add_slack(key, client)
         return key, sa.team
