@@ -89,6 +89,31 @@ leaves out the parts of the repo that don't belong on someone's own computer: `s
 deploy kit (`server/deploy/*` other than `local/`, including the timer that pulls `main` every 30 seconds). Check
 with `launchctl list | grep verdict` and `lsof -nP -iTCP -sTCP:LISTEN | grep -i python` (only `127.0.0.1:8765`).
 
+## Removing it completely
+
+One command, from wherever `setup.sh` was run:
+
+```
+server/deploy/local/setup.sh --remove <settings file>
+```
+
+It removes, in order:
+1. **On the Mac:** each connected Slack workspace is disconnected, which hands its tokens back to Slack so they stop
+   working at once. Then the three login items and the whole `~/Library/Application Support/Verdict` folder (code,
+   settings, messages, cards, passwords) are deleted. It checks afterwards that nothing is left.
+2. **The Slack app.**
+3. **On Cloudflare:** the Access policy, the DNS name and the tunnel.
+
+What stays: Claude Code (it was there before), and the settings file on the operator's computer, which holds the
+operator's tokens; delete it once they're not needed.
+
+By hand, without `setup.sh`:
+1. On the Mac: `~/Library/Application\ Support/Verdict/bin/verdict uninstall --data`. It does all of step 1.
+   (`verdict uninstall` without `--data` only stops it and keeps the data.)
+2. At https://api.slack.com/apps: open the app, Basic Information, Delete App.
+3. In Cloudflare: `CF_API_TOKEN=… CF_ACCOUNT_ID=… server/deploy/local/tunnel.sh --remove <hostname>`, or delete the
+   tunnel, the DNS record and the two Access applications in the dashboard.
+
 ## Updates
 
 Nothing updates on its own: no timer, no pulling. `verdict update` installs the latest `main` (or `verdict update <tag>`), keeping the data

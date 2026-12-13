@@ -5,6 +5,8 @@
 # `verdict set TUNNEL_TOKEN=… PUBLIC_URL=https://<hostname>` on that computer.
 #
 #   CF_API_TOKEN=… CF_ACCOUNT_ID=… server/deploy/local/tunnel.sh <hostname> <email>[,<email>…]
+#   CF_API_TOKEN=… CF_ACCOUNT_ID=… server/deploy/local/tunnel.sh --remove <hostname>
+#                                  delete all of it again: the two Access apps, the DNS record and the tunnel
 #
 # The API token needs: Account › Cloudflare Tunnel › Edit, Account › Access: Apps and Policies › Edit,
 # Account › Access: Organizations, Identity Providers, and Groups › Read, Zone › DNS › Edit (for the hostname's zone).
@@ -19,16 +21,18 @@
 # address, valid 30 days on that device), except /slack/events, which Slack calls itself and which proves itself with
 # the signing secret instead. Verdict's own username and password still sit behind it.
 set -euo pipefail
-HOST=${1:?usage: tunnel.sh <hostname> <email>[,<email>...]}
-EMAILS=${2:?usage: tunnel.sh <hostname> <email>[,<email>...]}
+MODE=make; [ "${1:-}" = --remove ] && { MODE=remove; shift; }
+HOST=${1:?usage: tunnel.sh <hostname> <email>[,<email>...]   or   tunnel.sh --remove <hostname>}
+EMAILS=${2:-}; [ $MODE = remove ] || [ -n "$EMAILS" ] || { echo 'usage: tunnel.sh <hostname> <email>[,<email>...]' >&2; exit 1; }
 : "${CF_API_TOKEN:?set CF_API_TOKEN}" "${CF_ACCOUNT_ID:?set CF_ACCOUNT_ID}"
 ZONE=${CF_ZONE:-$(echo "$HOST" | awk -F. '{print $(NF-1)"."$NF}')}
 PORT=${PORT:-8765}
 
-exec python3 - "$HOST" "$EMAILS" "$ZONE" "$PORT" <<'PY'
+exec python3 - "$HOST" "$EMAILS" "$ZONE" "$PORT" "$MODE" <<'PY'
 import json, os, sys, urllib.error, urllib.request
 
 host, emails, zone, port = sys.argv[1], [e.strip() for e in sys.argv[2].split(',') if e.strip()], sys.argv[3], sys.argv[4]
+remove = sys.argv[5] == 'remove'
 acct, tok = os.environ['CF_ACCOUNT_ID'], os.environ['CF_API_TOKEN']
 name = 'verdict-' + host.replace('.', '-')
 
@@ -39,7 +43,7 @@ def human(msg):
 
 
 def cf(method, path, body=None, need=None):
-    req = urllib.request.Request('https://api.cloudflare.com/client/v4' + path, method=method,
+    req = urllib.request.Request(os.environ.get('CF_API', 'https://api.cloudflare.com/client/v4') + path, method=method,
                                  data=None if body is None else json.dumps(body).encode(),
                                  headers={'Authorization': f'Bearer {tok}', 'Content-Type': 'application/json'})
     try:
@@ -64,6 +68,20 @@ zones = cf('GET', f'/zones?name={zone}', need=f'the API token needs Zone › DNS
 if not zones:
     human(f'the API token can\'t see the zone {zone}: give it Zone › DNS › Edit on that zone (or set CF_ZONE)')
 zid = zones[0]['id']
+
+if remove:
+    for a in cf('GET', f'/accounts/{acct}/access/apps', need='the API token needs Account › Access: Apps and Policies › Edit'):
+        if a.get('domain') in (host, f'{host}/slack/events'):
+            cf('DELETE', f'/accounts/{acct}/access/apps/{a["id"]}')
+            print(f'removed  access {a["domain"]}', file=sys.stderr)
+    for r in cf('GET', f'/zones/{zid}/dns_records?name={host}'):
+        cf('DELETE', f'/zones/{zid}/dns_records/{r["id"]}')
+        print(f'removed  dns {host}', file=sys.stderr)
+    for t in cf('GET', f'/accounts/{acct}/cfd_tunnel?name={name}&is_deleted=false'):
+        cf('DELETE', f'/accounts/{acct}/cfd_tunnel/{t["id"]}/connections')   # any computer still connected
+        cf('DELETE', f'/accounts/{acct}/cfd_tunnel/{t["id"]}')
+        print(f'removed  tunnel {name}', file=sys.stderr)
+    sys.exit(0)
 
 # the tunnel (configured on Cloudflare, so the computer needs only its token)
 t = cf('GET', f'/accounts/{acct}/cfd_tunnel?name={name}&is_deleted=false')

@@ -11,7 +11,9 @@
 #   verdict add-user NAME          a sign-in account; prints its password once
 #   verdict update [REF]           install another release (default: main); `verdict rollback` puts the last one back
 #   verdict url                    the public address (for TUNNEL=quick, the current trycloudflare one)
-#   verdict uninstall [--data]     stop and remove the services (and with --data, everything, the data included)
+#   verdict get KEY                print one setting
+#   verdict uninstall [--data]     stop and remove the services; --data: also disconnect every Slack/Google account
+#                                  (their tokens are revoked) and delete the whole folder: nothing of Verdict is left
 set -euo pipefail
 VH="$(cd "$(dirname "$0")/.." && pwd)"
 ENV="$VH/verdict.env"
@@ -75,6 +77,7 @@ case $cmd in
     sleep 3; check || true ;;
   check) check "$@" ;;
   has) [ -n "$(get "${1:?usage: verdict has KEY}")" ] ;;
+  get) get "${1:?usage: verdict get KEY}"; echo ;;
   add-user)
     n=${1:?usage: verdict add-user NAME}
     grep -q "^$n:" "$VH/users.htpasswd" && { echo "$n already has an account" >&2; exit 1; }
@@ -89,9 +92,13 @@ case $cmd in
   url) url ;;
   uninstall)
     for s in server tunnel awake; do svc stop $s; done
-    rm -f "$HOME/Library/LaunchAgents/com.verdict."*.plist "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/verdict-"*.service
+    rm -f "$HOME/Library/LaunchAgents/com.verdict."*.plist* "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/verdict-"*.service*
     [ "$OS" = Darwin ] || systemctl --user daemon-reload
-    if [ "${1:-}" = --data ]; then rm -rf "$VH"; echo "removed Verdict and its data"
+    if [ "${1:-}" = --data ]; then
+      # hand the Slack (and Google) tokens back first, so nothing stays valid after the copy here is gone
+      (set -a; . "$ENV"; set +a; cd "$VH/app/server" && "$VH/venv/bin/python" -m app.live.forget) || \
+        echo "couldn't disconnect the accounts; their tokens die with the Slack app (delete it at api.slack.com/apps)"
+      rm -rf "$VH"; echo "removed Verdict: the services, the code, the settings and all the data"
     else echo "services removed; the data is still in $VH (verdict uninstall --data removes it)"; fi ;;
-  *) sed -n '2,17p' "$0"; exit 2 ;;
+  *) sed -n '2,19p' "$0"; exit 2 ;;
 esac

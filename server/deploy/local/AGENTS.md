@@ -118,8 +118,10 @@ Nothing updates itself: there's no timer and no pulling. To update, run setup.sh
   log in.
 - **Resume it:** rename the plists back and run `launchctl bootstrap gui/$(id -u) <plist>` for each, or run
   `verdict update` (it reinstalls and loads them).
-- **Remove it:** `verdict uninstall --data`. Then delete the tunnel, the DNS record and the two Access apps in
-  Cloudflare, and the Slack app at api.slack.com/apps.
+- **Remove it completely:** `setup.sh --remove <settings file>`. It revokes every Slack token, deletes the install,
+  its data and its login items (paused ones too), checks that nothing is left on the Mac, then deletes the Slack app
+  and the Cloudflare tunnel, DNS name and Access policy. Without the tokens it says which of those a human must
+  delete by hand (exit 2). The README's "Removing it completely" section has the manual steps.
 
 ## Don't
 

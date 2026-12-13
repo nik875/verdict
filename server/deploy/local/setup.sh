@@ -4,6 +4,9 @@
 # whatever already exists is kept (the install is updated to VERDICT_REF, the Slack app is not made twice).
 #
 #   server/deploy/local/setup.sh SETTINGS_FILE
+#   server/deploy/local/setup.sh --remove SETTINGS_FILE    take all of it away again: on the Mac, every Slack token
+#       is revoked and the install, its data and its login items are deleted; then the Slack app, the Access policy,
+#       the DNS name and the tunnel. The settings file itself is left for you to delete (it holds your tokens).
 #
 # SETTINGS_FILE is shell KEY='value' lines, kept outside the repo (it holds tokens; setup.sh may write a rotated Slack
 # token back into it). See AGENTS.md next to this script for every setting and for what each step needs. In short:
@@ -22,14 +25,16 @@
 # "WAITING ON A HUMAN:" that says exactly what to do. Run it again afterwards.
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
-SETTINGS=${1:?usage: setup.sh SETTINGS_FILE (see AGENTS.md)}
+MODE=setup; [ "${1:-}" = --remove ] && { MODE=remove; shift; }
+SETTINGS=${1:?usage: setup.sh [--remove] SETTINGS_FILE (see AGENTS.md)}
 [ -f "$SETTINGS" ] || { echo "no such settings file: $SETTINGS" >&2; exit 1; }
 SETTINGS=$(cd "$(dirname "$SETTINGS")" && pwd)/$(basename "$SETTINGS")
 # every setting comes from the file, never from this shell's environment (the operator's own keys stay theirs)
 unset SITE ALLOW_EMAILS VERDICT_USER MAC MAC_USER SSH_OPTS CF_API_TOKEN CF_ACCOUNT_ID CF_ZONE SLACK_CONFIG_TOKEN \
   SLACK_CONFIG_REFRESH_TOKEN SLACK_API TUNNEL LLM VERDICT_REF SELF_ONLY OPENAI_API_KEY SLACK_TEAMS CLAUDE_CODE_OAUTH_TOKEN
 set -a; . "$SETTINGS"; set +a
-: "${SITE:?set SITE in $SETTINGS}" "${ALLOW_EMAILS:?set ALLOW_EMAILS in $SETTINGS}" "${VERDICT_USER:?set VERDICT_USER in $SETTINGS}"
+: "${SITE:?set SITE in $SETTINGS}"
+[ $MODE = remove ] || : "${ALLOW_EMAILS:?set ALLOW_EMAILS in $SETTINGS}" "${VERDICT_USER:?set VERDICT_USER in $SETTINGS}"
 MAC=${MAC:-}; LLM=${LLM:-claude}; VERDICT_REF=${VERDICT_REF:-main}; QUICK=; [ "${TUNNEL:-}" = quick ] && QUICK=1
 URL="https://$SITE"
 OUT="${SETTINGS%.*}"                                                   # <settings>.log, <settings>.password
@@ -38,6 +43,43 @@ step() { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
 human() { echo "WAITING ON A HUMAN: $*" >&2; exit 2; }
 fail() { echo "FAILED: $*" >&2; exit 1; }
 command -v python3 >/dev/null || fail "python3 is needed on this computer"
+slack_api() {   # slack_api METHOD key=value...: one Slack API call with the app configuration token; prints its JSON
+  [ -n "${SLACK_CONFIG_REFRESH_TOKEN:-}${SLACK_CONFIG_TOKEN:-}" ] || human "Slack needs an app configuration token:" \
+    "at https://api.slack.com/apps, under \"Your App Configuration Tokens\", Generate Token for the workspace, and put" \
+    "its Refresh Token in $SETTINGS as SLACK_CONFIG_REFRESH_TOKEN"
+  python3 - "$SETTINGS" "$@" <<'PY'
+import json, os, re, sys, urllib.parse, urllib.request
+
+def slack(method, **params):
+    data = urllib.parse.urlencode(params).encode()
+    with urllib.request.urlopen(urllib.request.Request(os.environ.get('SLACK_API', 'https://slack.com/api/') + method,
+                                                       data=data)) as r:
+        return json.load(r)
+
+def human(msg):
+    print(f'WAITING ON A HUMAN: {msg}', file=sys.stderr); sys.exit(2)
+
+settings, method, params = sys.argv[1], sys.argv[2], dict(a.split('=', 1) for a in sys.argv[3:])
+token, refresh = os.environ.get('SLACK_CONFIG_TOKEN'), os.environ.get('SLACK_CONFIG_REFRESH_TOKEN')
+if refresh:   # a refresh token works once: store its replacement before anything else can fail
+    r = slack('tooling.tokens.rotate', refresh_token=refresh)
+    if not r.get('ok'):
+        human(f'Slack refused SLACK_CONFIG_REFRESH_TOKEN ({r.get("error")}): generate a new configuration token at '
+              'https://api.slack.com/apps and put its Refresh Token in the settings file')
+    token = r['token']
+    text = re.sub(r"(?m)^SLACK_CONFIG_REFRESH_TOKEN=.*$", lambda _: "SLACK_CONFIG_REFRESH_TOKEN='%s'" % r['refresh_token'],
+                  open(settings).read())
+    with open(settings, 'w') as f:   # same file, same permissions
+        f.write(text)
+r = slack(method, token=token, **params)
+if not r.get('ok'):
+    if r.get('error') in ('invalid_auth', 'token_expired', 'not_authed', 'token_revoked'):
+        human(f'Slack refused the configuration token ({r["error"]}): generate a new one at https://api.slack.com/apps '
+              'and put its Refresh Token in the settings file as SLACK_CONFIG_REFRESH_TOKEN')
+    sys.exit(f'Slack {method} failed: {r.get("error")} {r.get("errors") or ""}')
+print(json.dumps(r))
+PY
+}
 
 # ---- where the Mac is, and how to run things there as the person who is logged in at its screen -------------------
 step "1/6 The Mac"
@@ -73,6 +115,33 @@ on_mac() {   # run a bash script, read from stdin, as MAC_USER on the Mac
 VPRE='VH="$HOME/Library/Application Support/Verdict"; [ "$(uname)" = Darwin ] || VH="${XDG_DATA_HOME:-$HOME/.local/share}/verdict"; V="$VH/bin/verdict"'
 how="on this computer"; [ -n "$MAC" ] && how="over ssh as $LOGIN"; [ -n "$WRAP" ] && how="$how, inside the login session"
 echo "$R_OS, user $MAC_USER ($how)"
+
+if [ $MODE = remove ]; then
+  step "Removing Verdict from the Mac"
+  app_id=$(on_mac <<<"$VPRE; [ -x \"\$V\" ] && \"\$V\" get SLACK_APP_ID" || true)
+  on_mac <<<"$VPRE; if [ -x \"\$V\" ]; then \"\$V\" uninstall --data; else echo 'not installed'; fi" || fail "the uninstall failed"
+  on_mac <<'EOF' || fail "something of Verdict is still on the Mac (listed above)"
+left=$(ls -d "$HOME/Library/Application Support/Verdict" "$HOME/Library/LaunchAgents"/com.verdict.* \
+  "${XDG_DATA_HOME:-$HOME/.local/share}/verdict" "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"/verdict-* 2>/dev/null)
+[ -z "$left" ] && echo "checked: nothing of Verdict is left on it" || { echo "$left"; exit 1; }
+EOF
+  step "Removing the Slack app"
+  if [ -z "$app_id" ]; then echo "no Slack app recorded on the Mac: nothing to remove (check https://api.slack.com/apps)"
+  elif [ -z "${SLACK_CONFIG_REFRESH_TOKEN:-}${SLACK_CONFIG_TOKEN:-}" ]; then
+    gone_slack="delete the Slack app $app_id at https://api.slack.com/apps (Basic Information › Delete App)"
+  else slack_api apps.manifest.delete app_id="$app_id" > /dev/null && echo "deleted the Slack app $app_id"; fi
+  step "Removing the Cloudflare tunnel, DNS name and Access policy"
+  if [ -n "$QUICK" ]; then echo "TUNNEL=quick: nothing on Cloudflare"
+  elif [ -z "${CF_API_TOKEN:-}" ] || [ -z "${CF_ACCOUNT_ID:-}" ]; then
+    gone_cf="in Cloudflare, delete the tunnel verdict-${SITE//./-}, the DNS record $SITE and the two Access apps for $SITE"
+  else CF_API_TOKEN=$CF_API_TOKEN CF_ACCOUNT_ID=$CF_ACCOUNT_ID CF_ZONE=${CF_ZONE:-} "$HERE/tunnel.sh" --remove "$SITE"; fi
+  rm -f "$OUT.password" "$OUT.log"
+  [ -z "${gone_slack:-}${gone_cf:-}" ] || human "${gone_slack:-}${gone_slack:+; }${gone_cf:-}"
+  echo
+  echo "REMOVED: Verdict is gone from the Mac, Slack and Cloudflare. Claude Code is left as it was. Delete $SETTINGS"
+  echo "when you no longer need its tokens."
+  exit 0
+fi
 if [ "$LLM" != stub ]; then
   on_mac <<'EOF' || human "Claude Code isn't installed for $MAC_USER on the Mac: install it and sign in (run \`claude\`, then /login), then run this again"
 for c in "$(command -v claude 2>/dev/null)" "$HOME/.local/bin/claude" "$HOME/.claude/local/claude" /opt/homebrew/bin/claude /usr/local/bin/claude; do
@@ -137,47 +206,15 @@ for k in SELF_ONLY OPENAI_API_KEY SLACK_TEAMS CLAUDE_CODE_OAUTH_TOKEN; do [ -n "
 if on_mac <<<"$VPRE; \"\$V\" has SLACK_CLIENT_ID && \"\$V\" has SLACK_SIGNING_SECRET"; then
   echo "already set up (SLACK_CLIENT_ID is set on the Mac): kept"
 else
-  [ -n "${SLACK_CONFIG_REFRESH_TOKEN:-}${SLACK_CONFIG_TOKEN:-}" ] || human "Slack needs an app configuration token:" \
-    "at https://api.slack.com/apps, under \"Your App Configuration Tokens\", Generate Token for the workspace, and put" \
-    "its Refresh Token in $SETTINGS as SLACK_CONFIG_REFRESH_TOKEN"
   manifest=$(on_mac <<<"$VPRE; cd \"\$VH/app/server\" && \"\$VH/venv/bin/python\" -m app.live.check slack-manifest $(q "$URL") bot") || fail "couldn't make the Slack manifest on the Mac"
-  creds=$(MANIFEST=$manifest python3 - "$SETTINGS" <<'PY'
-import json, os, re, sys, urllib.parse, urllib.request
-
-def slack(method, **params):
-    data = urllib.parse.urlencode(params).encode()
-    with urllib.request.urlopen(urllib.request.Request(os.environ.get('SLACK_API', 'https://slack.com/api/') + method,
-                                                       data=data)) as r:
-        return json.load(r)
-
-def human(msg):
-    print(f'WAITING ON A HUMAN: {msg}', file=sys.stderr); sys.exit(2)
-
-settings, token = sys.argv[1], os.environ.get('SLACK_CONFIG_TOKEN')
-refresh = os.environ.get('SLACK_CONFIG_REFRESH_TOKEN')
-if refresh:   # a refresh token works once: store its replacement before anything else can fail
-    r = slack('tooling.tokens.rotate', refresh_token=refresh)
-    if not r.get('ok'):
-        human(f'Slack refused SLACK_CONFIG_REFRESH_TOKEN ({r.get("error")}): generate a new configuration token at '
-              'https://api.slack.com/apps and put its Refresh Token in the settings file')
-    token = r['token']
-    text = open(settings).read()
-    line = "SLACK_CONFIG_REFRESH_TOKEN='%s'" % r['refresh_token']
-    text = re.sub(r"(?m)^SLACK_CONFIG_REFRESH_TOKEN=.*$", lambda _: line, text)
-    with open(settings, 'w') as f:   # same file, same permissions
-        f.write(text)
-r = slack('apps.manifest.create', token=token, manifest=os.environ['MANIFEST'])
-if not r.get('ok'):
-    if r.get('error') in ('invalid_auth', 'token_expired', 'not_authed', 'token_revoked'):
-        human(f'Slack refused the configuration token ({r["error"]}): generate a new one at https://api.slack.com/apps '
-              'and put its Refresh Token in the settings file as SLACK_CONFIG_REFRESH_TOKEN')
-    sys.exit(f'Slack would not make the app: {r.get("error")} {r.get("errors") or ""}')
-c = r['credentials']
-print(f"SLACK_APP_ID={r['app_id']}\nSLACK_CLIENT_ID={c['client_id']}\nSLACK_CLIENT_SECRET={c['client_secret']}\n"
-      f"SLACK_SIGNING_SECRET={c['signing_secret']}")
-print(f"made the Slack app {r['app_id']}", file=sys.stderr)
-PY
-  ) || exit $?
+  r=$(slack_api apps.manifest.create manifest="$manifest") || exit $?
+  creds=$(R=$r python3 -c '
+import json, os
+r = json.loads(os.environ["R"]); c = r["credentials"]
+for k, v in (("APP_ID", r["app_id"]), ("CLIENT_ID", c["client_id"]), ("CLIENT_SECRET", c["client_secret"]),
+             ("SIGNING_SECRET", c["signing_secret"])):
+    print("SLACK_%s=%s" % (k, v))')
+  echo "made the Slack app $(sed -n 's/^SLACK_APP_ID=//p' <<<"$creds")"
   { echo "$VPRE"; echo '"$V" set - > /dev/null <<'"'"'SETTINGS'"'"''; printf '%s\n' "$creds" "${extra[@]}"; echo SETTINGS; } | on_mac \
     || fail "couldn't save the Slack app's keys on the Mac"
   extra=()
