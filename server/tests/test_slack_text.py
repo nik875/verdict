@@ -1,8 +1,12 @@
 """Slack markup in stored message text: the model reads names, not IDs."""
 from types import SimpleNamespace
 
+import pytest
+
 from app.identity import CHRIS_NAME
 from app.ingest import slack_row, slack_text
+
+pytestmark = pytest.mark.no_data
 
 
 def fake_sa():

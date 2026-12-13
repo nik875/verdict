@@ -68,7 +68,7 @@ Steps 3 to 5 are the user's, on their Mac.
 
    At https://api.slack.com/apps: Create New App → From a manifest → the workspace → paste it. The manifest asks for
    read-only user scopes (the user's own token can't post or change anything) and a **Verdict** bot that can only
-   post (`chat:write`, `chat:write.public`). Copy the Client ID, Client Secret and Signing Secret. A workspace that
+   post (`chat:write`, `chat:write.public`) and open its own DMs (`im:write`). Copy the Client ID, Client Secret and Signing Secret. A workspace that
    requires admin approval for apps needs that approval before the user can connect it.
 
 3. **The install** (on the Mac, in Terminal, as the user, logged in at its screen). Get the repo, put the

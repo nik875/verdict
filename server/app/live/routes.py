@@ -35,8 +35,9 @@ SLACK_READ_SCOPES = ['channels:history', 'groups:history', 'im:history', 'mpim:h
                      'channels:read', 'groups:read', 'im:read', 'mpim:read', 'users:read']
 SLACK_USER_SCOPES = SLACK_READ_SCOPES + ['chat:write', 'channels:write', 'groups:write', 'im:write', 'mpim:write']
 # SLACK_SEND=bot: Chris's own token only reads; a Verdict bot posts replies in public channels (chat:write.public lets
-# it post without joining), and anything it can't reach (DMs, group DMs, private channels) he sends himself from Slack
-SLACK_BOT_SCOPES = ['chat:write', 'chat:write.public']
+# it post without joining), and anything it can't reach (DMs, group DMs, private channels) he sends himself from Slack.
+# im:write lets the bot open its own DM with someone (conversations.open): the one channel every install can rely on
+SLACK_BOT_SCOPES = ['chat:write', 'chat:write.public', 'im:write']
 
 
 def slack_scopes(send: str) -> dict:

@@ -37,24 +37,32 @@ class SlackAccount:
         r = self.client.call('conversations.list', types='im,mpim,public_channel,private_channel')
         self.channels = {c['id']: c for c in r.get('channels', [])}
         now = time.monotonic()
-        self.members = {cid: (self._is_member(c), now) for cid, c in self.channels.items()}
+        self.members = {cid: (yes, now) for cid, c in self.channels.items()
+                        if (yes := self._is_member(c)) is not None}
 
     @staticmethod
-    def _is_member(c: dict) -> bool:
-        # a DM or group DM is listed (or found) only for its participants; a channel says whether we're in it
-        return bool(c.get('is_im') or c.get('is_mpim') or c.get('is_member'))
+    def _is_member(c: dict) -> bool | None:
+        """A DM or group DM is listed (or found) only for its participants; a channel says whether we're in it. None
+        when it doesn't say: conversations.list gives `is_member: null` for a user token, while conversations.info
+        on the same channel gives true, so a missing answer is unknown, never no."""
+        if c.get('is_im') or c.get('is_mpim'):
+            return True
+        m = c.get('is_member')
+        return None if m is None else bool(m)
 
     def member_of(self, cid: str) -> bool:
-        """Is this account in the conversation? From conversations.list, then conversations.info, kept 5 minutes."""
+        """Is this account in the conversation? From conversations.list, then conversations.info; only a definite
+        answer is kept (5 minutes), so an unknown is asked again rather than served as a cached no."""
         hit = self.members.get(cid)
         if hit and time.monotonic() - hit[1] < MEMBER_TTL_S:
             return hit[0]
         r = self.client.call('conversations.info', channel=cid)
-        yes = bool(r.get('ok')) and self._is_member(r['channel'])
+        yes = self._is_member(r['channel']) if r.get('ok') else None
         if r.get('ok'):
             self.channels[cid] = r['channel']
-        self.members[cid] = (yes, time.monotonic())
-        return yes
+        if yes is not None:
+            self.members[cid] = (yes, time.monotonic())
+        return bool(yes)
 
     def user_name(self, uid: str) -> str:
         if uid not in self.users:
