@@ -313,6 +313,7 @@ function attachDrag(c) {
     if (S.wild && c !== S.wild) return;
     const btn = target.closest('button');
     if (btn && !btn.matches('.mic')) return;
+    if (target.closest('input, select, textarea, label')) return;   // a field takes the touch, not the card
     id = e.pointerId; x0 = e.clientX; y0 = e.clientY; dx = dy = 0; captured = false; axis = null;
     c.dragged = false; c.dragging = true;
     samples = [{ t: e.timeStamp, x: e.clientX }];
@@ -937,6 +938,15 @@ async function skipCard(c) {
   await wait(250);
   advance();
 }
+table.addEventListener('change', e => {   // the exact date, time and length fields
+  const c = S.active, f = e.target.closest && e.target.closest('[data-rm-x]');
+  if (!c || !f || !c.later || !c.slot.contains(f)) return;
+  const v = f.value, k = f.dataset.rmX;
+  if (!v) return;
+  const x = k === 'day' ? { day: v } : k === 'at' ? { s: v.split(':').map(Number).reduce((h, m) => h * 60 + m) }
+    : { dur: Math.round(+v) };
+  setTimeout(() => remindSet(c, { exact: x }));   // redraw after this event: replacing a focused field mid-event breaks
+});
 table.addEventListener('click', e => {
   const c = S.active;
   if (!c || !c.slot.contains(e.target)) return;
@@ -947,10 +957,12 @@ table.addEventListener('click', e => {
   else if (e.target.closest('[data-rm-day]')) remindSet(c, { day: e.target.closest('[data-rm-day]').dataset.rmDay });
   else if (e.target.closest('[data-rm-dur]')) remindSet(c, { dur: +e.target.closest('[data-rm-dur]').dataset.rmDur });
   else if (e.target.closest('.rm-ack')) remindSet(c, { ack: !c.later.ack });
+  else if (e.target.closest('.rm-exact-btn')) { c.later.exact = true; rerenderRemind(c); c.back.querySelector('[data-rm-x="at"]')?.focus(); }
   else if (e.target.closest('.rm-go')) confirmRemind(c);
   else if (e.target.closest('.rm-day')) {
     const g = e.target.closest('.rm-day').getBoundingClientRect();
-    const m = DAY_START + ((e.clientY - g.top) / g.height) * (DAY_END - DAY_START);
+    const [lo, hi] = c.later.view || [DAY_START, DAY_END];
+    const m = lo + ((e.clientY - g.top) / g.height) * (hi - lo);
     remindSet(c, { at: Math.round(m / 5) * 5 });
   }
 });
@@ -1203,6 +1215,7 @@ const WORK = [9 * 60, 18 * 60];           // working hours, Central
 const DAY_START = 8 * 60, DAY_END = 18 * 60; // what the day view shows
 const LATER_MIN = { call: 20, decision: 5, other: 10 };
 const DURS = [5, 10, 15, 30, 60];
+const durLabel = n => (n < 60 ? `${n} min` : n % 60 ? `${Math.floor(n / 60)} h ${n % 60}` : `${n / 60} hr`);
 const partOfDay = m => (m <= 12 * 60 ? 'morning' : m <= 17 * 60 ? 'afternoon' : 'evening');
 const ackText = L => `Saw this. I’ll get back to you by ${dayName(L.day)} ${partOfDay(L.e)}.`;
 function addDays(day, n) { const d = new Date(day + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
@@ -1231,11 +1244,16 @@ function bestSlot(day, target, dur, deadline) {
   return best;
 }
 function placeLater(L) {
-  for (let k = 0; k < 4; k++) {                       // that day, else the next free working day
-    const day = addDays(L.day, k);
-    const slot = bestSlot(day, k ? WORK[0] : L.target, L.dur, L.deadline);
-    if (slot) return Object.assign(L, { day, s: slot.s, e: slot.e, edge: slot.edge });
+  // that day, else the next free working day; a deadline already past (or too close to fit) no longer limits it
+  for (const deadline of [L.deadline, null]) {
+    for (let k = 0; k < 4; k++) {
+      const day = addDays(L.day, k);
+      const slot = bestSlot(day, k ? WORK[0] : L.target, L.dur, deadline);
+      if (slot) return Object.assign(L, { day, s: slot.s, e: slot.e, edge: slot.edge });
+    }
+    if (!L.deadline) break;
   }
+  if (!(L.s >= 0)) { const s = clamp(L.target ?? WORK[0], 0, 24 * 60 - L.dur); Object.assign(L, { s, e: s + L.dur, edge: null }); }
   return L;
 }
 function defaultLater(d) {
@@ -1249,13 +1267,19 @@ function remindHTML(c) {
   const d = c.d, L = c.later, ack = d.later.ack, sched = L.mode === 'schedule';
   const first = sched ? NOW.day : addDays(d.later.arrived.day, 1) < NOW.day ? NOW.day : addDays(d.later.arrived.day, 1);
   const days = [0, 1, 2, 3].map(k => addDays(first, k));
-  const hours = []; for (let h = DAY_START; h <= DAY_END; h += 60) hours.push(h);
-  const pct = m => ((m - DAY_START) / (DAY_END - DAY_START)) * 100;
-  const blocks = busyOn(L.day).filter(b => b.e > DAY_START && b.s < DAY_END).map(b => {
-    const st = Math.max(b.s, DAY_START), en = Math.min(b.e, DAY_END);
+  if (!days.includes(L.day)) days.push(L.day);   // a date picked exactly gets its own chip
+  const durs = DURS.includes(L.dur) ? DURS : [...DURS, L.dur].sort((a, b) => a - b);
+  // the day view widens to take in a time picked outside working hours
+  const lo = Math.min(DAY_START, Math.floor(L.s / 60) * 60), hi = Math.max(DAY_END, Math.ceil(L.e / 60) * 60);
+  L.view = [lo, hi];
+  const hours = []; for (let h = lo; h <= hi; h += 60) hours.push(h);
+  const pct = m => ((m - lo) / (hi - lo)) * 100;
+  const blocks = busyOn(L.day).filter(b => b.e > lo && b.s < hi).map(b => {
+    const st = Math.max(b.s, lo), en = Math.min(b.e, hi);
     return `<div class="rm-busy" style="top:${pct(st)}%;height:${pct(en) - pct(st)}%"><span>${esc(b.t)}</span></div>`;
   }).join('');
-  const why = L.edge ? `${L.why} · ${L.edge.e === L.s ? 'right after' : 'right before'} ${esc(L.edge.t)}` : `${L.why} · open time`;
+  const clash = busyOn(L.day).find(b => L.s < b.e && L.e > b.s);
+  const why = clash ? `${L.why} · overlaps ${esc(clash.t)}` : L.edge ? `${L.why} · ${L.edge.e === L.s ? 'right after' : 'right before'} ${esc(L.edge.t)}` : `${L.why} · open time`;
   const firstName = ack.who.split(' ')[0];
   const o = sched && d.options[L.forSide];
   const event = sched && (o.actions.find(a => a.ch === 'calendar') || {}).what;
@@ -1266,7 +1290,12 @@ function remindHTML(c) {
       <div class="rm-when">${dayName(L.day, 'long')} · ${range(L.s, L.e)} <small>CT</small></div>
       <div class="rm-why">${why}</div>
       <div class="rm-chips" role="group" aria-label="Day">${days.map(x => `<button type="button" class="chip-btn ${x === L.day ? 'on' : ''}" data-rm-day="${x}">${dayName(x)} ${+x.slice(8)}</button>`).join('')}</div>
-      <div class="rm-chips" role="group" aria-label="Length">${DURS.map(n => `<button type="button" class="chip-btn ${n === L.dur ? 'on' : ''}" data-rm-dur="${n}">${n < 60 ? n + ' min' : '1 hr'}</button>`).join('')}</div>
+      <div class="rm-chips" role="group" aria-label="Length">${durs.map(n => `<button type="button" class="chip-btn ${n === L.dur ? 'on' : ''}" data-rm-dur="${n}">${durLabel(n)}</button>`).join('')}</div>
+      ${L.exact ? `<div class="rm-exact" role="group" aria-label="Exact date, time and length">
+        <label><span>Date</span><input type="date" data-rm-x="day" value="${L.day}" min="${NOW.day}"></label>
+        <label><span>Start</span><input type="time" step="300" data-rm-x="at" value="${String(Math.floor(L.s / 60)).padStart(2, '0')}:${String(L.s % 60).padStart(2, '0')}"></label>
+        <label><span>Minutes</span><input type="number" inputmode="numeric" min="5" max="240" step="5" data-rm-x="dur" value="${L.dur}"></label>
+      </div>` : `<button type="button" class="rm-exact-btn">Pick any date, time or length</button>`}
       <div class="rm-day" aria-label="${dayName(L.day, 'long')}: tap to move the block">
         ${hours.map(h => `<div class="rm-hour" style="top:${pct(h)}%"><span>${(h / 60) % 12 || 12}${h === DAY_START ? ' AM' : h === 12 * 60 ? ' PM' : ''}</span></div>`).join('')}
         ${blocks}
@@ -1295,6 +1324,17 @@ function remindSet(c, ch) {
   if (c.side !== 'remind' || c.busy) return;
   const L = c.later;
   if (ch.ack !== undefined) L.ack = ch.ack;
+  if (ch.exact) {   // exactly what he typed, even outside working hours or over a meeting (the screen says so)
+    const x = { day: L.day, s: L.s, dur: L.dur, ...ch.exact };
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(x.day) || !(x.dur >= 5 && x.dur <= 240) || !(x.s >= 0) || x.s + x.dur > 24 * 60) {
+      toast('Pick a date, a start time and 5 to 240 minutes'); return rerenderRemind(c);
+    }
+    if (x.day < NOW.day || (x.day === NOW.day && x.s < NOW.m)) { toast('That time has passed'); return rerenderRemind(c); }
+    Object.assign(L, { day: x.day, s: x.s, e: x.s + x.dur, dur: x.dur, target: x.s, edge: null, why: 'your pick' });
+    if (!(x.day in CALENDAR))   // past the week loaded at start: fetch that day's meetings, then redraw
+      api(`/api/calendar?start=${x.day}&days=1`).then(d => { Object.assign(CALENDAR, d); if (c.side === 'remind') rerenderRemind(c); }, () => {});
+    return rerenderRemind(c);
+  }
   if (ch.dur) { L.dur = ch.dur; L.target = L.s; placeLater(L); }
   if (ch.day) { L.day = ch.day; L.why = 'your pick'; placeLater(L); }
   if (ch.at !== undefined) {
@@ -1309,7 +1349,13 @@ const TIME_BLANK = /time|when|date|day|slot/i;
 const pickWhen = p => `${dayName(p.day, 'long')}, ${range(p.m, p.m + p.minutes)}`;
 const timePhrase = L => `${dayName(L.day, 'long')} at ${hm(L.s)} ${ap(L.s)} CT`;
 const fillTime = (text, L) => text.replace(BLANK, b => (TIME_BLANK.test(b) ? timePhrase(L) : b));
-function defaultSchedule(side) {
+function defaultSchedule(side, d) {
+  // the time the model chose from the request and its urgency (the sender's own time, or today if it's urgent);
+  // taken as it is, even over a meeting, which the screen then points out
+  const p = d && d.slot;
+  if (p && (p.day > NOW.day || (p.day === NOW.day && p.m >= NOW.m)))   // noon, asked at 11:49, still stands
+    return { day: p.day, s: p.m, e: p.m + p.minutes, dur: p.minutes, target: p.m, deadline: null, ack: false, edge: null,
+             why: 'suggested for this request', mode: 'schedule', forSide: side };
   let day = addDays(NOW.day, 1);
   while ([0, 6].includes(new Date(day + 'T12:00:00Z').getUTCDay())) day = addDays(day, 1);   // a working day
   return placeLater({ day, target: 11 * 60, dur: 30, deadline: null, ack: false, why: 'next working day',
@@ -1327,7 +1373,7 @@ async function turnInPlace(c, to) {
   c.busy = false; S.locked = false;
 }
 async function openSchedule(c, side) {
-  c.later = defaultSchedule(side);
+  c.later = defaultSchedule(side, c.d);
   await turnInPlace(c, 'remind');
   announce(`Pick a time. Suggested: ${remindWhen(c.later)}. Tap Schedule to send.`);
 }

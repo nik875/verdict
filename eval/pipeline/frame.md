@@ -126,6 +126,13 @@ In every other case, `resolution` is null.
     placeholder `[time]`, such as "Happy to talk. Does [time] work?". Chris picks the time on his calendar in the app,
     which fills `[time]`. Don't hand the booking to an assistant: Chris picks the time himself. Never ask for a link
     or other details in this reply; those get sorted out later.
+  - **`slot_start` and `slot_minutes`**: for a request for Chris's time, the slot the app should offer him first, as
+    `YYYY-MM-DD HH:MM` in Central time, and its length in minutes. Read the request against the current time. A time
+    the sender proposed wins, on the day it most plausibly means: "noon CT" sent at 11:49 AM means today, and "Monday"
+    means the coming Monday. Without one, judge by urgency: a reporter on deadline or a "today or tomorrow" ask gets
+    the soonest sensible working time, even later today (at least 30 minutes from now); an open-ended ask gets the
+    next working day, late morning. Length: what was asked, else 30 for an interview or call, 15 for a quick check-in.
+    Both null when the card doesn't ask for Chris's time.
   - **No term Chris hasn't been given.** Chris sees only the summary and the options, never the messages. An option's
     `short`, `label` and sends may not use jargon, an acronym, a project name or the asker's own phrase (such as "the
     reactive pitch", "the Q3 push"), nor point at something in the messages ("Carolyn's framing", "the doc", "her

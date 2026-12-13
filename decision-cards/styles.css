@@ -611,3 +611,19 @@ button { font: inherit; color: inherit; }
 .front .resolved .tag { margin: 0 0 4px; }
 .front .resolved p { margin: 0; font-size: max(16px, 4.8cqw); line-height: 1.4; font-weight: 500; color: var(--ink); }
 .front .resolved + .summary.lead { margin-top: max(14px, 4cqw); font-size: max(15px, 4.4cqw); font-weight: 400; opacity: .6; }
+
+/* Schedule / Remind me: any date, time and length */
+.rm-exact-btn {
+  align-self: flex-start; margin-top: max(10px, 2.8cqw); padding: 4px 0; border: none; background: transparent;
+  font-size: max(13px, 3.8cqw); font-weight: 500; color: var(--ink-2); text-decoration: underline;
+  text-underline-offset: 3px; text-decoration-color: var(--rule); cursor: pointer;
+}
+.rm-exact { display: flex; gap: 8px; margin-top: max(10px, 2.8cqw); }
+.rm-exact label { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1 1 0; }
+.rm-exact label:first-child { flex: 1.5 1 0; }
+.rm-exact span { font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.rm-exact input {
+  min-width: 0; height: 36px; padding: 0 8px; border: 1px solid var(--rule); border-radius: 10px;
+  background: transparent; color: var(--ink); font: inherit; font-size: max(13px, 3.8cqw);
+}
+.rm-exact input:focus { outline: 2px solid var(--ink); outline-offset: -1px; }

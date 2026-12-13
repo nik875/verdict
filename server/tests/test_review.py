@@ -77,3 +77,11 @@ def test_card_withdrawn_while_open(sim):
     assert sim.card(card['id'])['state'] == 'decided'
     sim.actions.undo(res['decision_id'])
     assert sim.card(card['id'])['state'] == 'withdrawn'   # back to how it was, not reopened
+
+
+def test_model_slot():
+    from app.ui import model_slot
+    assert model_slot({'slot_start': '2026-12-10 12:00', 'slot_minutes': 30}) == {'day': '2026-12-10', 'm': 720, 'minutes': 30}
+    assert model_slot({'slot_start': None, 'slot_minutes': None}) is None
+    assert model_slot({'slot_start': 'noon', 'slot_minutes': 30}) is None
+    assert model_slot({'slot_start': '2026-12-10 25:00', 'slot_minutes': 30}) is None

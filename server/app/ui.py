@@ -71,7 +71,20 @@ def ui_card(card: dict) -> dict:
                   'deadline': _deadline(c.get('deadline')), 'ack': {'ch': ch, 'who': reply_to or 'them'}},
         'error': c.get('error'), 'failed_decision': c.get('failed_decision'),
         'resolution': card.get('resolution') if card['state'] == 'withdrawn' else None,
+        'slot': model_slot(c),
     }
+
+
+def model_slot(c: dict) -> dict | None:
+    """The slot the framer chose for a request for Chris's time: {day, m, minutes}, local Central, or None."""
+    try:
+        day, hm = (c.get('slot_start') or '').strip()[:16].split(' ')
+        h, m = map(int, hm.split(':'))
+        D.date.fromisoformat(day)
+        minutes = int(c.get('slot_minutes') or 30)
+    except (ValueError, TypeError):
+        return None
+    return {'day': day, 'm': h * 60 + m, 'minutes': max(5, min(minutes, 240))} if 0 <= h < 24 and 0 <= m < 60 else None
 
 
 def ui_calendar(google, start_day: str, days: int) -> dict:

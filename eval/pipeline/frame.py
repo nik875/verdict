@@ -8,7 +8,7 @@ import corpus as K
 import llm
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-PROMPT_VERSION = 'frame-v7'
+PROMPT_VERSION = 'frame-v8'
 SYSTEM = open(os.path.join(HERE, 'frame.md')).read().replace('{ROSTER}', K.ROSTER)
 
 VERBS = ['slack', 'discord', 'whatsapp', 'linkedin', 'x', 'email', 'calendar']
@@ -19,11 +19,13 @@ OPTION = {'type': 'object', 'additionalProperties': False, 'required': ['short',
           'properties': {'short': {'type': 'string'}, 'label': {'type': 'string'},
                          'actions': {'type': 'array', 'items': ACTION, 'minItems': 1}}}
 CARD = {'type': 'object', 'additionalProperties': False,
-        'required': ['type', 'title', 'summary', 'asker', 'deadline', 'deadline_quote', 'options'],
+        'required': ['type', 'title', 'summary', 'asker', 'deadline', 'deadline_quote', 'options', 'slot_start',
+                     'slot_minutes'],
         'properties': {'type': {'enum': TYPES}, 'title': {'type': 'string'}, 'summary': {'type': 'string'},
                        'asker': {'type': 'string'}, 'deadline': {'type': ['string', 'null']},
                        'deadline_quote': {'type': ['string', 'null']},
-                       'options': {'type': 'array', 'items': OPTION, 'minItems': 0, 'maxItems': 2}}}
+                       'options': {'type': 'array', 'items': OPTION, 'minItems': 0, 'maxItems': 2},
+                       'slot_start': {'type': ['string', 'null']}, 'slot_minutes': {'type': ['integer', 'null']}}}
 # The second reader: a model that sees only the card (never the messages) and lists what Chris couldn't follow.
 REVIEW_SYSTEM = open(os.path.join(HERE, 'review.md')).read()
 REVIEW_SCHEMA = {'type': 'object', 'additionalProperties': False, 'required': ['problems'],
