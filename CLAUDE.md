@@ -1,5 +1,22 @@
 # Verdict: rules for agents working in this repo
 
+## If you were asked to install Verdict on this computer (self-hosted), read this, not the rest
+
+Installing Verdict for the person at this computer is not development work. Everything below this section (landing on
+`main`, worktrees, the :8787 server, checks) is for the developers: don't follow it, don't run `scripts/`, don't start
+a server on :8787, don't commit, push or land anything.
+
+- Follow [server/deploy/local/README.md](server/deploy/local/README.md) exactly. Don't improvise your own venv,
+  launchd plists or tunnel: `install.sh` does all of that, as this user, without sudo.
+- Steps 1 and 2 (the Cloudflare tunnel and the Slack app) are already done by the operator. Start at step 3. The
+  operator sends four values (`TUNNEL_TOKEN`, `SLACK_CLIENT_ID`, `SLACK_CLIENT_SECRET`, `SLACK_SIGNING_SECRET`) plus
+  the address for `PUBLIC_URL`, usually in a file: load it with `verdict set - < that-file`, then delete the file.
+  Never print the values, paste them into a command line, or commit them.
+- The cards are written with this user's own Claude Code sign-in: it must be signed in (`claude`, then `/login`), and
+  `verdict check --claude` must pass.
+- Done means: `verdict check --claude` reports nothing failing, and the person has opened the address on their phone,
+  passed Cloudflare's email code, signed in with the password the installer printed, and connected Slack.
+
 Several Claude sessions work on this repo at once. These rules keep their work from piling up in worktrees.
 
 ## Land on main as soon as the work is ready

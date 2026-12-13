@@ -52,8 +52,12 @@ and the Slack app's Client ID, Client Secret and Signing Secret. Step 3 is the u
    it exists the tunnel service runs it, and `verdict restart` picks it up.) It has **no Access policy**:
    only Verdict's own sign-in protects the site, so use it for testing, not for someone else's data.
 
-2. **The Slack app** (in the browser, about 5 minutes). This deployment needs its own app, because Slack sends events
-   to one URL:
+2. **The Slack app.** Slack sends an app's events to one URL, so each address needs one app, and only one. **If the
+   address already has an app** (its Event Subscriptions request URL is `https://<this address>/slack/events`, for
+   instance from an earlier install at the same address), reuse it: send its Client ID, Client Secret and Signing
+   Secret, and make no new app. A second app for the same address would never get its events.
+
+   Otherwise make one (in the browser, about 5 minutes):
 
    ```
    cd server && .venv/bin/python -m app.live.check slack-manifest https://verdict-chris.example.com bot
@@ -70,8 +74,9 @@ and the Slack app's Client ID, Client Secret and Signing Secret. Step 3 is the u
    curl -fsSL https://raw.githubusercontent.com/nik875/verdict/main/server/deploy/local/install.sh | VERDICT_USER=chris bash
    ```
 
-   It prints the sign-in password once. Then the four values, pasted rather than typed into the command so they
-   don't end up in the shell's history (finish with Ctrl-D):
+   It prints the sign-in password once. Then the four values and the address. If the operator sent them as a file of
+   `KEY=value` lines, `verdict set - < that-file`, then delete the file. Or paste them (finish with Ctrl-D), rather
+   than typing them into the command, so they don't end up in the shell's history:
 
    ```
    ~/Library/Application\ Support/Verdict/bin/verdict set -
