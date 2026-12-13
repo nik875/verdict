@@ -4,10 +4,11 @@
 
      welcome        Connect Google, Connect Slack (then "Connect another workspace"), Continue
      install        how to Add to Home Screen from Safari, Continue (skipped inside the installed app)
-     tutorial       once, right after the first Continue on welcome (not on a later launch): a sample card that
-                    teaches the swipes (app.js runTutorial); nothing is sent. The server is already
-                    backfilling what was just connected, so the first real cards are being framed meanwhile
-     notifications  one button for the iOS permission prompt (only in the installed app: Safari on iOS has no push)
+     tutorial       once per account: a sample card that teaches the swipes (app.js runTutorial); nothing is sent.
+                    The server is already backfilling what was just connected, so the first real cards are being
+                    framed meanwhile
+     notifications  last: Allow (the iOS permission prompt) or Not now (only in the installed app: Safari on iOS
+                    has no push)
 
    Afterwards the avatar in the top bar opens the account panel: what's connected (connect or disconnect each), Show
    tutorial, and Sign out.
@@ -34,6 +35,7 @@
   function screenFor(st) {
     if (!st.steps.welcome) return 'welcome';
     if (!st.steps.install && !standalone()) return 'install';
+    if (!st.steps.tutorial && window.runTutorial) return 'tutorial';
     if (!st.steps.notifications && standalone() && pushable() && Notification.permission !== 'denied') return 'notifications';
     return null;
   }
@@ -179,6 +181,9 @@
           setTimeout(() => el.remove(), 260);
           return resolve();
         }
+        if (s === 'tutorial') return tutorial();
+        el.hidden = false;
+        app.classList.add('in-setup');
         if (s !== shown) { el.classList.remove('in'); void el.offsetWidth; el.classList.add('in'); shown = s; }
         ({ welcome, install, notifications })[s]();
       }
@@ -200,15 +205,8 @@
             </div>
             <p class="setup-error" role="alert" ${error ? '' : 'hidden'}>${esc(error)}</p>
           </div>
-          <button class="setup-primary" type="button">${!st.steps.tutorial && window.runTutorial ? 'Continue to Tutorial' : 'Continue'}</button>`;
-        // the tutorial plays once, straight from here on first signup; it never comes back on its own after that
-        el.querySelector('.setup-primary').onclick = async () => {
-          error = null;
-          const first = !st.steps.tutorial && window.runTutorial;
-          if (!first) return done('welcome');
-          try { st = await call('/api/setup', { step: 'welcome' }); } catch (_) { st.steps.welcome = true; }
-          tutorial();
-        };
+          <button class="setup-primary" type="button">${standalone() && !st.steps.tutorial && window.runTutorial ? 'Continue to Tutorial' : 'Continue'}</button>`;
+        el.querySelector('.setup-primary').onclick = () => { error = null; done('welcome'); };
         // an approval finished in another browser still shows up here
         poll = setInterval(async () => {
           try {
@@ -219,14 +217,14 @@
         }, 3000);
       }
 
-      // the sample card, on the deck itself; meanwhile the server is backfilling and framing the first real cards
+      // the sample card, on the deck itself; meanwhile the server is backfilling and framing the first real cards.
+      // The setup screen stays hidden (and emptied) until the next one is drawn, so the old one never flashes back.
       async function tutorial() {
-        clearInterval(poll); poll = null;   // the welcome screen's watch for approvals in another browser
         el.hidden = true;
+        el.innerHTML = '';
+        shown = null;
         app.classList.remove('in-setup');
         try { await window.runTutorial({ setup: true }); } catch (_) {}
-        app.classList.add('in-setup');
-        el.hidden = false;
         done('tutorial');
       }
 
@@ -251,13 +249,17 @@
             <h1>Turn on notifications</h1>
             <p class="setup-lede">Verdict lets you know when something needs your call.</p>
           </div>
-          <button class="setup-primary" type="button">Allow notifications</button>`;
-        const b = el.querySelector('.setup-primary');
+          <div class="setup-actions">
+            <button class="setup-primary" type="button">Allow notifications</button>
+            <button class="setup-secondary" type="button">Not now</button>
+          </div>`;
+        const b = el.querySelector('.setup-primary'), later = el.querySelector('.setup-secondary');
         b.onclick = async () => {
-          b.disabled = true;
+          b.disabled = later.disabled = true;
           try { if (await Notification.requestPermission() === 'granted') await subscribe(); } catch (_) {}
           done('notifications');
         };
+        later.onclick = () => { b.disabled = later.disabled = true; done('notifications'); };
       }
 
       show();

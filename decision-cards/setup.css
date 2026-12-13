@@ -52,6 +52,12 @@ a.conn:active { opacity: .8; }
 }
 .setup-primary:active { opacity: .85; }
 .setup-primary:disabled { opacity: .5; }
+.setup-actions { width: 100%; max-width: 380px; margin: 28px auto 0; display: grid; gap: 6px; }
+.setup-actions .setup-primary { margin: 0; }
+.setup-secondary {
+  width: 100%; padding: 14px; border: 0; background: none; color: #b5ad9d; font: 500 16px/1 var(--sans); cursor: pointer;
+}
+.setup-secondary:disabled { opacity: .5; }
 
 /* Account: the avatar in the top bar and its panel (setup.js account()). */
 .avatar {
