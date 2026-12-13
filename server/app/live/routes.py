@@ -6,7 +6,8 @@
 - `POST /api/account/disconnect {key}`: the account panel's Disconnect (google | slack:<team_id>).
 - `GET /auth/google/start`, `/auth/slack/start[?another=1]`: redirect to the provider's approval screen.
 - `GET /auth/{google,slack}/callback`: trade the code for a token, connect the source (its backfill starts at once),
-  and return to the app. The OAuth `state` is one-time, expires in 15 minutes, and names the account that started it
+  and return to the app. The OAuth `state` is used once (a browser that sends the same callback again, as Safari does
+  when the first is slow, gets the first one's result), expires in 15 minutes, and names the account that started it
   (`<account>.<random>`, kept in that account's database), so the approval lands on that account's app whichever
   browser finishes it, and never on another account's.
 
@@ -14,7 +15,9 @@ All of these sit behind the sign-in gate.
 """
 from __future__ import annotations
 
+import json
 import secrets
+import threading
 import time
 from urllib.parse import quote, urlencode
 
@@ -27,6 +30,7 @@ from .slack_http import oauth_access
 
 STEPS = ('welcome', 'tutorial', 'install', 'notifications')
 STATE_TTL_S = 15 * 60
+REPEAT_WAIT_S = 30
 SLACK_USER_SCOPES = ['channels:history', 'groups:history', 'im:history', 'mpim:history',
                      'channels:read', 'groups:read', 'im:read', 'mpim:read', 'users:read',
                      'chat:write', 'channels:write', 'groups:write', 'im:write', 'mpim:write']
@@ -56,21 +60,47 @@ def install_live(api: FastAPI, get_app, app_for=None) -> None:
     def new_state(request: Request, provider: str) -> str:
         user = user_of(request)
         s = f'{user}.{secrets.token_urlsafe(24)}'
-        get_app().db.put(f'oauth:{s}', {'user': user, 'provider': provider, 'exp': time.time() + STATE_TTL_S})
+        db = get_app().db
+        for r in db.all("SELECT key, value FROM kv WHERE key LIKE 'oauth:%'"):   # spent and abandoned approvals
+            if json.loads(r['value']).get('exp', 0) < time.time():
+                db.x('DELETE FROM kv WHERE key=?', (r['key'],))
+        db.put(f'oauth:{s}', {'user': user, 'provider': provider, 'exp': time.time() + STATE_TTL_S})
         return s
 
-    def take_state(state: str | None, provider: str):
-        """The app of the account that started this approval, or None if the state isn't a live one of its."""
-        if not state or '.' not in state:
-            return None
-        a = app_for(state.rsplit('.', 1)[0])
+    claims = threading.Lock()
+
+    def once(state: str | None, provider: str, code: str | None, work):
+        """Run an approval's callback once. The `state` names the account that started it (only that account's app
+        is used) and lives 15 minutes. A browser that gives up on a slow callback sends it again: the repeat waits for
+        the first one and lands where it did (otherwise it would say "expired" for an approval that just worked)."""
+        expired = lambda: back(f'That {provider.title()} approval expired. Try again.')   # noqa: E731
+        a = app_for(state.rsplit('.', 1)[0]) if state and '.' in state else None
         if a is None:
-            return None
-        rec = a.db.get(f'oauth:{state}')
-        a.db.x('DELETE FROM kv WHERE key=?', (f'oauth:{state}',))
-        if not rec or rec['provider'] != provider or rec['exp'] < time.time():
-            return None
-        return a
+            return expired()
+        key = f'oauth:{state}'
+        with claims:
+            rec = a.db.get(key)
+            if not rec or rec['provider'] != provider or rec['exp'] < time.time():
+                return expired()
+            first = not rec.get('claimed')
+            if first:
+                rec['claimed'] = True
+                a.db.put(key, rec)
+        if not first:
+            end = time.time() + REPEAT_WAIT_S
+            while time.time() < end:
+                done = (a.db.get(key) or {}).get('result')
+                if done:
+                    return RedirectResponse(done, 303)
+                time.sleep(.2)
+            return expired()
+        try:
+            r = work(a) if code else expired()
+        except Exception as e:  # noqa: BLE001 - shown on the welcome screen
+            r = back(f'{provider.title()}: {e}')
+        rec['result'] = r.headers['location']
+        a.db.put(key, rec)
+        return r
 
     def back(error: str | None = None, connected: str | None = None) -> RedirectResponse:
         if error:
@@ -118,18 +148,14 @@ def install_live(api: FastAPI, get_app, app_for=None) -> None:
                         error: str | None = None):
         if error:
             return back('Google wasn’t connected' if error == 'access_denied' else f'Google: {error}')
-        a = take_state(state, 'google')
-        if not a or not code:
-            return back('That Google approval expired. Try again.')
+        return once(state, 'google', code, lambda a: google_connect(a, request, code))
+
+    def google_connect(a, request: Request, code: str):
         tok = google_http.exchange_code(code, a.config.google_id, a.config.google_secret,
                                         redirect_uri(request, 'google'))
         if not tok.get('refresh_token'):
             return back('Google didn’t grant offline access. Try again.')
-        try:
-            email = a.connect_google(tok['refresh_token'])
-        except Exception as e:  # noqa: BLE001 - shown on the welcome screen
-            return back(f'Google: {e}')
-        return back(connected=f'google:{email}')
+        return back(connected=f"google:{a.connect_google(tok['refresh_token'])}")
 
     # ---- Slack ------------------------------------------------------------------------------------------------------
     @api.get('/auth/slack/start')
@@ -151,15 +177,11 @@ def install_live(api: FastAPI, get_app, app_for=None) -> None:
                        error: str | None = None):
         if error:
             return back('Slack wasn’t connected' if error == 'access_denied' else f'Slack: {error}')
-        a = take_state(state, 'slack')
-        if not a or not code:
-            return back('That Slack approval expired. Try again.')
+        return once(state, 'slack', code, lambda a: slack_connect(a, request, code))
+
+    def slack_connect(a, request: Request, code: str):
         r = oauth_access(code, a.config.slack_id, a.config.slack_secret, redirect_uri(request, 'slack'))
         user = r.get('authed_user') or {}
         if not r.get('ok') or not user.get('access_token'):
             return back(f"Slack: {r.get('error', 'no user token')}")
-        try:
-            team = a.connect_slack(r['team']['id'], user['access_token'], user.get('id'))
-        except Exception as e:  # noqa: BLE001 - shown on the welcome screen
-            return back(f'Slack: {e}')
-        return back(connected=f'slack:{team}')
+        return back(connected=f"slack:{a.connect_slack(r['team']['id'], user['access_token'], user.get('id'))}")

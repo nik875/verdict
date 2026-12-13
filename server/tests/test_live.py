@@ -133,8 +133,10 @@ def test_slack_oauth_connects_and_backfills(live, monkeypatch):
     r = c.get('/auth/slack/callback', params={'code': 'c', 'state': state})
     assert r.headers['location'] == '/?connected=slack%3AEquiStamp'
     assert seen == {'code': 'c', 'cid': 'sid', 'secret': 'ssec', 'redirect': 'https://verdict.test/auth/slack/callback'}
-    # the state is one-time
-    assert 'connect_error' in c.get('/auth/slack/callback', params={'code': 'c', 'state': state}).headers['location']
+    # the state is used once: sent again, it lands where the first did without asking Slack again
+    seen.clear()
+    assert c.get('/auth/slack/callback', params={'code': 'c2', 'state': state}).headers['location'] == r.headers['location']
+    assert seen == {}
 
     ws = c.get('/api/setup').json()['slack']['workspaces']
     assert ws == [{'team_id': 'T1', 'name': 'EquiStamp', 'error': None, 'backfill': 'done'}]
@@ -183,6 +185,40 @@ def test_google_oauth(live, monkeypatch):
     g = c.get('/api/setup').json()['google']
     assert g['connected'] and g['email'] == 'chris@x.test' and g['backfill'] == 'done'
     assert a.conn.email_account == 'email:chris@x.test' and a.db.get('gmail_history_id') == '7'
+
+
+def test_a_repeated_callback_lands_where_the_first_did(live, monkeypatch):
+    """Safari gives up on a slow callback and sends it again: the repeat must not say the approval expired."""
+    import threading
+    a, c = live
+
+    class FakeGoogle:
+        def __init__(self, refresh, cid, secret): pass
+        def gmail_profile(self): return {'emailAddress': 'chris@x.test', 'historyId': '7'}
+        def gmail_list(self, after): return {'messages': []}
+
+    a.google_factory = FakeGoogle
+    slow, calls = threading.Event(), []
+
+    def exchange(*a_, **k):
+        calls.append(1)
+        slow.wait(5)
+        return {'refresh_token': 'r1'}
+
+    monkeypatch.setattr(routes.google_http, 'exchange_code', exchange)
+    state = httpx.URL(c.get('/auth/google/start').headers['location']).params['state']
+    cb = lambda: c.get('/auth/google/callback', params={'code': 'c', 'state': state}).headers['location']   # noqa: E731
+    first = []
+    t = threading.Thread(target=lambda: first.append(cb()))
+    t.start()
+    while not calls:
+        time.sleep(.01)
+    threading.Timer(.3, slow.set).start()   # the repeat arrives while the first is still exchanging the code
+    assert cb() == '/?connected=google%3Achris%40x.test'
+    t.join()
+    assert first == ['/?connected=google%3Achris%40x.test'] and len(calls) == 1
+    assert cb() == '/?connected=google%3Achris%40x.test'   # and again, later
+    assert 'expired' in c.get('/auth/google/callback', params={'code': 'c', 'state': 'local.nope'}).headers['location']
 
 
 def test_denied_and_unconfigured(live):
