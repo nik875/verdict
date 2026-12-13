@@ -1,0 +1,47 @@
+/* Simulation panel: lives outside the phone, only shown when the server answers /api/sim/state. */
+.simpanel { display: none; }
+@media (min-width: 1000px) and (min-height: 700px) {
+  .simpanel:not([hidden]) {
+    display: flex; flex-direction: column; gap: 12px;
+    position: fixed; right: 24px; top: 24px; bottom: 24px; width: min(340px, calc(50vw - 215px));
+    color: rgba(251, 247, 238, .78); font-size: 13px; line-height: 1.45;
+    user-select: text; -webkit-user-select: text;
+  }
+}
+.sim-head { padding-bottom: 2px; }
+.sim-clock { font-family: var(--serif); font-size: 26px; color: var(--ivory); line-height: 1.15; }
+.sim-sub { color: rgba(251, 247, 238, .5); font-size: 12.5px; margin-top: 2px; }
+.simpanel button, .simpanel select, .simpanel input {
+  font: 500 13px var(--sans); color: var(--ivory); background: rgba(255, 255, 255, .06);
+  border: 1px solid rgba(255, 255, 255, .14); border-radius: 9px; padding: 8px 10px; cursor: pointer; min-width: 0;
+}
+.simpanel button:hover:not(:disabled) { background: rgba(255, 255, 255, .11); }
+.simpanel button:disabled, .simpanel select:disabled, .simpanel input:disabled { opacity: .4; cursor: default; }
+.simpanel button:focus-visible, .simpanel select:focus-visible, .simpanel input:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
+.simpanel button.go { background: var(--gold); border-color: var(--gold); color: #1d1b18; font-weight: 600; }
+.simpanel button.go:hover:not(:disabled) { background: var(--gold-hi); }
+.sim-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.sim-next { color: rgba(251, 247, 238, .6); font-size: 12.5px; min-height: 18px; }
+.sim-next b { color: var(--ivory); font-weight: 600; }
+.sim-install label { display: block; font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: rgba(251, 247, 238, .5); margin-bottom: 5px; }
+.sim-row { display: flex; gap: 8px; align-items: center; }
+.sim-row input { flex: 1; color-scheme: dark; }
+.sim-hint { font-size: 12px; color: rgba(251, 247, 238, .45); margin-top: 5px; }
+.sim-model { font-size: 12px; color: rgba(251, 247, 238, .55); white-space: nowrap; }
+
+.sim-tabs { display: flex; gap: 4px; border-bottom: 1px solid rgba(255, 255, 255, .12); }
+.sim-tabs button { background: none; border: 0; border-radius: 7px 7px 0 0; padding: 7px 10px; color: rgba(251, 247, 238, .55); }
+.sim-tabs button.on { color: var(--ivory); box-shadow: inset 0 -2px 0 var(--gold); }
+.sim-pane { flex: 1; min-height: 0; overflow: auto; display: grid; gap: 6px; align-content: start; padding-right: 4px; }
+.sim-pane::-webkit-scrollbar { width: 6px; } .sim-pane::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, .16); border-radius: 3px; }
+.sim-reset { align-self: flex-start; background: none !important; border-color: rgba(255, 255, 255, .12) !important; color: rgba(251, 247, 238, .55) !important; }
+.sim-reset:hover:not(:disabled) { color: var(--ivory) !important; }
+.sim-item { padding: 7px 9px; border-radius: 8px; background: rgba(255, 255, 255, .04); }
+.sim-item .t { color: rgba(251, 247, 238, .45); font-size: 11.5px; }
+.sim-item.add { box-shadow: inset 3px 0 0 #5fb37a; }
+.sim-item.remove { box-shadow: inset 3px 0 0 #c9694f; }
+.sim-item.quiet { background: none; color: rgba(251, 247, 238, .42); font-size: 12px; padding: 3px 9px; }
+.sim-item .why { color: rgba(251, 247, 238, .55); font-size: 12px; }
+.sim-empty { color: rgba(251, 247, 238, .4); padding: 8px 2px; }
+.sim-toast { color: var(--gold-hi); font-size: 12.5px; min-height: 18px; }
+.end-sub { text-align: center; color: var(--muted); margin: 8px 0 0; font-size: 15px; opacity: 0; animation: rowIn .6s var(--ease-out) 1.2s forwards; }

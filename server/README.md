@@ -61,6 +61,7 @@ The database is in memory, and a restart replays from `SIM_START`.
 - `app/recipients.py`, `app/later.py`, `app/push.py`, `app/ingest.py`, `app/db.py`, `app/timeutil.py`.
 - `app/contract.py`: the prompt and schema contract, loaded from the eval source, so the app and the eval can't drift
   apart.
+- `app/simctl.py`: the simulation panel's controls (step, back by snapshot, reinstall). See `../BACKEND-PLAN.md` 3b.
 - `app/ui.py`, `app/api.py`: the API shapes the deck draws, and the FastAPI app (which also serves `../decision-cards`).
 
 ## API
@@ -77,6 +78,10 @@ The database is in memory, and a restart replays from `SIM_START`.
 | `GET /api/calendar?start&days` | busy blocks for the Later day view |
 | `GET /api/push/key`, `POST /api/push/subscribe` | Web Push |
 | `GET/POST /api/sim` | read the simulated clock, or advance or set it |
+| `GET /api/sim/state` | the simulation panel: clock, next wake-up, deck-change log, open cards, outbox, pushes |
+| `POST /api/sim/next-event` / `next-day` | step to the next deck change, or 24 h (each change on the way is a step) |
+| `POST /api/sim/back-event` / `back-day` | restore the snapshot before the last step, or from 24 h earlier |
+| `POST /api/sim/install` / `reset` | `{day}`: start over at 6 PM Central that day; reset returns to `SIM_START` |
 | `POST /slack/events` | Slack Events API (signature check, URL verification) |
 
 ## Next, once the code is right

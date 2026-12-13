@@ -13,6 +13,7 @@
 <link rel="preload" href="fonts/fraunces-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="fonts.css">
 <link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="sim.css">
 </head>
 <body>
 <aside class="stage-note">
@@ -30,6 +31,33 @@
     <button type="button" data-adv="14400">+4h</button>
     <button type="button" data-adv="86400">+1d</button>
   </div>
+</aside>
+
+<aside class="simpanel" id="simPanel" hidden aria-label="Simulation controls">
+  <div class="sim-head">
+    <div class="stage-kicker">Simulation</div>
+    <div class="sim-clock" id="simClock">…</div>
+    <div class="sim-sub" id="simSub"></div>
+  </div>
+  <div class="sim-grid">
+    <button type="button" data-ctl="back-event">‹ Event</button>
+    <button type="button" data-ctl="next-event" class="go">Event ›</button>
+    <button type="button" data-ctl="back-day">‹ Day</button>
+    <button type="button" data-ctl="next-day" class="go">Day ›</button>
+  </div>
+  <div class="sim-next" id="simNext"></div>
+  <div class="sim-install">
+    <label for="simDate">Install on the evening of</label>
+    <div class="sim-row"><input type="date" id="simDate"><button type="button" id="simInstall">Install</button></div>
+    <div class="sim-hint" id="simHint"></div>
+  </div>
+  <div class="sim-model" id="simModel"></div>
+  <div class="sim-tabs" role="tablist">
+    <button type="button" data-tab="log" class="on">Log</button><button type="button" data-tab="cards">Cards</button>
+    <button type="button" data-tab="outbox">Sent</button><button type="button" data-tab="pushes">Pushes</button>
+  </div>
+  <div class="sim-pane" id="simPane"></div>
+  <button type="button" class="sim-reset" id="simReset">Reset</button>
 </aside>
 
 <div class="app" id="app">
@@ -78,6 +106,7 @@
 </div>
 
 <script src="app.js"></script>
+<script src="sim.js"></script>
 <script>
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     window.addEventListener('load', () => navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {}));

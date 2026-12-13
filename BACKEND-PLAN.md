@@ -231,6 +231,23 @@ other channel traffic only when we turn it on.
 leaving out any thread Chris has replied in since. Each thread's earlier history is fetched for context only. The
 matching and expiry window is `min(7 days, now − installed_at)`.
 
+## 3b. Simulation controls
+
+The sim (`SimApp`: historical stubs, simulated clock) has a panel beside the phone for moving through Chris's data.
+Code: `server/app/simctl.py`, `decision-cards/sim.js`.
+
+- **Events are deck changes only.** Next event ticks until the set of open cards changes without Chris acting in the
+  app: a card is framed or comes back from Later, or one leaves (Chris answered himself, withdrawn, expired). Between
+  ticks it jumps straight to the next moment anything can happen (a message arrives, a batch closes, an undo window
+  ends, a Later block starts, a card expires), so a day takes a fraction of a second on the stub model.
+- **Next day** advances 24 h. Each deck change on the way is its own step.
+- **Back event / Back day** restore a snapshot taken before each step: the database (SQLite backup), the stubs' writes
+  (sends, read marks, calendar blocks) and the clock. Swipes made between steps are in the state, so going back past
+  one undoes it. The model isn't rolled back: with `LLM=claude`, replaying a step calls it again.
+- **Install** starts over at 6 PM Central on a chosen day in the data. **Reset** returns to `SIM_START`.
+- The controls pause the clock. The panel shows the clock, the next wake-up, a log of deck changes, the open cards,
+  the outbox (sends go to the stubs, never to Slack or Gmail) and the pushes.
+
 ## 4. API for the PWA
 
 The prototype's `DECISIONS` array becomes the server's card JSON (the APP-SPEC schema). The endpoints:

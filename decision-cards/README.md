@@ -14,6 +14,8 @@ cd server && .venv/bin/uvicorn app.api:app --port 8765
 
 Open http://localhost:8765. On a desktop browser the app shows inside a phone frame. Next to it are gesture notes and
 buttons that advance the simulated clock (+15m, +1h, +4h, +1d). New cards join the deck as the clock moves.
+On a wide screen (1000 px and up) the simulation panel sits on the right (`sim.js`, `sim.css`): step to the next deck
+change or the next day, step back, or reinstall on any evening in the data. See `../BACKEND-PLAN.md` 3b.
 
 **On a phone over Tailscale:** run `tailscale serve --bg 8765` and open the `https://<machine>.<tailnet>.ts.net` URL it
 prints. HTTPS is needed for the mic, notifications and "Add to Home Screen".

@@ -30,6 +30,7 @@ from .actions import ActionError
 from .engine import SimApp, sim_start_default
 from .later import suggest
 from .pipeline import load_card
+from .simctl import SimControls
 from .timeutil import CENTRAL, iso, local, parse
 from .ui import ui_calendar, ui_card, ui_proposal
 
@@ -60,6 +61,10 @@ class Later(BaseModel):
     ack_text: str | None = None
 
 
+class Install(BaseModel):
+    day: str                          # YYYY-MM-DD: installed at 6 PM Central that day
+
+
 class SimCtl(BaseModel):
     advance: float | None = None      # seconds
     set: str | None = None            # ISO
@@ -69,25 +74,37 @@ class SimCtl(BaseModel):
 
 def create_app(sim: SimApp | None = None, ticker: bool = True, signing_secret: str | None = None,
                auth: bool = False) -> FastAPI:
-    state = {'sim': sim, 'stop': threading.Event()}
+    state = {'sim': sim, 'stop': threading.Event(), 'ctl': None}
+    env_start = parse(os.environ['SIM_START']) if os.environ.get('SIM_START') else sim_start_default()
 
     def S() -> SimApp:
         if state['sim'] is None:
-            start = parse(os.environ['SIM_START']) if os.environ.get('SIM_START') else sim_start_default()
             sender = None
             if os.environ.get('PUSH', 'on') != 'off':
                 from .push import WebPushSender
                 sender = WebPushSender(str(DATA_DIR / 'vapid'))
             from .claude_cli import from_env
-            state['sim'] = SimApp(start, speed=float(os.environ.get('SIM_SPEED', '1')),
+            state['sim'] = SimApp(env_start, speed=float(os.environ.get('SIM_SPEED', '1')),
                                   paused=os.environ.get('SIM_PAUSED') == '1', push_sender=sender, llm=from_env(),
                                   jit=int(os.environ.get('JIT_BUFFER', '3')) or None)
         return state['sim']
 
+    def remake(start: D.datetime) -> SimApp:
+        """A fresh install at `start`, keeping the current model, push sender and JIT buffer."""
+        old = S()
+        return SimApp(start, paused=True, llm=old.llm, push_sender=old.push.sender, jit=old.engine.pipeline.jit)
+
+    def C() -> SimControls:
+        if state['ctl'] is None:
+            state['ctl'] = SimControls(S, lambda a: state.__setitem__('sim', a), remake,
+                                       start=sim.clock.now() if sim else env_start)
+        return state['ctl']
+
     def loop():
         while True:
             try:
-                S().engine.tick()
+                if not (state['ctl'] and state['ctl'].busy):   # a control is stepping the clock itself
+                    S().engine.tick()
             except Exception as e:   # noqa: BLE001 - keep ticking; the error is visible in the server log
                 print('tick failed:', repr(e), flush=True)
             if state['stop'].wait(TICK_S):
@@ -104,6 +121,7 @@ def create_app(sim: SimApp | None = None, ticker: bool = True, signing_secret: s
         state['stop'].set()
 
     api = FastAPI(title='Decision Deck', lifespan=lifespan)
+    api.state.sim = S   # the live SimApp (replaced when the panel reinstalls), for tests
     if auth:
         from .auth import install
         install(api)
@@ -232,6 +250,39 @@ def create_app(sim: SimApp | None = None, ticker: bool = True, signing_secret: s
                 s.run_until(end, step_s=max(60, int(body.advance // 200)))
             s.engine.tick()
         return sim_state()
+
+    # ---- simulation controls (the panel beside the phone) ----------------------------------------------------------
+    def control(fn, *a):
+        try:
+            return fn(*a)
+        except RuntimeError as e:
+            if str(e).startswith('busy'):
+                raise HTTPException(409, str(e))
+            raise
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+
+    @api.get('/api/sim/state')
+    def sim_panel():
+        return C().state()
+
+    @api.post('/api/sim/next-event')
+    def sim_next_event(): return control(C().next_event)
+
+    @api.post('/api/sim/next-day')
+    def sim_next_day(): return control(C().next_day)
+
+    @api.post('/api/sim/back-event')
+    def sim_back_event(): return control(C().back_event)
+
+    @api.post('/api/sim/back-day')
+    def sim_back_day(): return control(C().back_day)
+
+    @api.post('/api/sim/reset')
+    def sim_reset(): return control(C().reset)
+
+    @api.post('/api/sim/install')
+    def sim_install(body: Install): return control(C().install, body.day)
 
     # ---- Slack Events API --------------------------------------------------------------------------------------------
     secret = signing_secret if signing_secret is not None else os.environ.get('SLACK_SIGNING_SECRET')
