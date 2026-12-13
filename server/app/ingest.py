@@ -22,6 +22,21 @@ from .timeutil import iso, local_midnight, parse
 NAME = re.compile(r'\bchris\b|@chris', re.I)
 SKIP_SUBTYPES = {'message_changed', 'message_deleted', 'channel_join', 'channel_leave', 'channel_topic',
                  'channel_purpose', 'channel_name'}
+SLACK_REF = re.compile(r'<([@#!])([^>|]+)(?:\|([^>]*))?>')
+
+
+def slack_text(sa, text: str) -> str:
+    """Slack's markup as a person reads it: `<@U123>` becomes @Name (the owner is @Chris, the name every prompt
+    uses for him, so the model knows the message is addressed to him), `<#C123|general>` #general, `<!here>` @here.
+    Left raw, a mention is an opaque ID and the model can't tell the message is for him."""
+    def sub(m):
+        kind, ref, label = m[1], m[2], m[3]
+        if kind == '@':
+            return '@' + (CHRIS_NAME if ref == sa.chris else label or sa.user_name(ref))
+        if kind == '#':
+            return '#' + (label or sa.channel(ref).get('name', ref))
+        return '@' + (label or ref.split('^')[0]).lstrip('@')
+    return SLACK_REF.sub(sub, text)
 
 
 def allowed(db, account: str, conv_id: str) -> bool:
@@ -47,14 +62,15 @@ def slack_row(sa, channel: str, ev: dict) -> dict:
     uid = ev.get('user') or ev.get('bot_id') or ''
     sender = sa.user_name(uid) if ev.get('user') else (ev.get('username') or 'bot')
     title = sa.user_name(ch['user']) if is_im and ch.get('user') else ch.get('name', channel)
-    text = ev.get('text') or ''
+    raw = ev.get('text') or ''
+    text = slack_text(sa, raw)
     return {
         'id': f'slack:{sa.team_id}:{channel}:{ev["ts"]}', 'source': 'slack', 'account': sa.account,
         'conv_id': sa.conv_id(channel), 'conv_title': title, 'conv_type': 'dm' if is_im else 'group',
         'sender': sender, 'sender_id': uid, 'is_chris': int(uid == sa.chris),
         'ts': iso(D.datetime.fromtimestamp(float(ev['ts']), D.timezone.utc)), 'text': text,
         'ref': json.dumps({'channel': channel, 'ts': ev['ts'], 'thread_ts': ev.get('thread_ts')}),
-        'mentions_chris': int(f'<@{sa.chris}>' in text or bool(NAME.search(text))),
+        'mentions_chris': int(f'<@{sa.chris}' in raw or bool(NAME.search(raw))),
     }
 
 
