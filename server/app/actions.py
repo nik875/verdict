@@ -84,9 +84,13 @@ class Actions:
         raise ActionError(400, f'unknown choice {choice!r}')
 
     def decide(self, card_id: str, choice: str, fills: dict | None = None, proposal_id: str | None = None,
-               edits: dict | None = None) -> dict:
-        """edits: {action index: text} from the message editor; replaces that draft before blanks are checked."""
+               edits: dict | None = None, version: int | None = None) -> dict:
+        """edits: {action index: text} from the message editor; replaces that draft before blanks are checked.
+        version: the card version the phone showed. An option chosen from an older version is refused (409 stale), so
+        what is sent is always what Chris saw. A proposal carries its own actions, so it isn't checked."""
         card = self._card(card_id)
+        if version is not None and choice in ('left', 'right') and int(version) != card['versions']:
+            raise ActionError(409, {'stale': card['versions']})
         label, actions = self.chosen(card, choice, proposal_id)
         actions = list(actions)
         for k, text in (edits or {}).items():
@@ -103,10 +107,15 @@ class Actions:
         blocked = [a for a in actions if a.get('blocked')]
         if blocked:
             raise ActionError(409, {'blocked': [a['blocked'] for a in blocked]})
+        prior = card['content'].get('failed_decision')
+        sent = self._already_sent(prior) if prior else set()
+        actions = [a for a in actions if self._key(a) not in sent]
         now = self._now()
         did = 'd' + uuid.uuid4().hex[:12]
         after = now + D.timedelta(seconds=self.db.get('undo_seconds', DEFAULT_UNDO_S))
         with self.db.tx() as db:
+            if prior:   # this decision replaces the failed one; its failed rows can no longer be retried
+                db.x("UPDATE decisions SET status='superseded' WHERE id=? AND status='failed'", (prior,))
             db.x("INSERT INTO decisions(id, card_id, choice, label, status, created_ts, execute_after) "
                  "VALUES(?,?,?,?, 'pending', ?, ?)", (did, card_id, choice, label, iso(now), iso(after)))
             for a in actions:
@@ -125,6 +134,26 @@ class Actions:
                  (f'app:{did}', iso(now), iso(now), card_id))
         return {'decision_id': did, 'undo_until': iso(after), 'label': label,
                 'actions': [{'ch': a['verb'], 'who': a['who'], 'what': a['text']} for a in actions]}
+
+    @staticmethod
+    def _key(a: dict) -> tuple:
+        """What makes two actions the same send: a calendar block, or this text to this destination."""
+        if a['verb'] == 'calendar':
+            return ('calendar',)
+        t = {k: v for k, v in a['target'].items() if k not in ('who', 'verb')}
+        return ('send', json.dumps(t, sort_keys=True), with_tag(a['text']))
+
+    def _already_sent(self, decision_id: str) -> set:
+        """Sends of a failed decision that did go out, so sending the card again doesn't repeat them."""
+        out = set()
+        for r in self.db.all("SELECT kind, target, text FROM outbox WHERE decision_id=? AND status='sent'",
+                             (decision_id,)):
+            if r['kind'] == 'calendar':
+                out.add(('calendar',))
+            else:
+                t = {k: v for k, v in json.loads(r['target']).items() if k not in ('who', 'verb')}
+                out.add(('send', json.dumps(t, sort_keys=True), r['text']))
+        return out
 
     def undo(self, decision_id: str) -> dict:
         d = self.db.one('SELECT * FROM decisions WHERE id=?', (decision_id,))

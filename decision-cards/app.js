@@ -375,6 +375,23 @@ async function springBack(c) {
   await animate(c, { ry: c.kind === 'wild' ? 0 : sideRy(c.side), wrap: [0, 0, 0, 1], ms: 420, ease: 'spring' });
   c.busy = false; S.locked = false;
 }
+// The card changed on the server (new messages re-drafted it) since it was dealt: nothing was sent.
+// Show the new version from the front, so he chooses from what will actually go out.
+async function restale(c) {
+  let d;
+  try { d = await api(`/api/cards/${c.d.id}`); } catch (e) { toast(e.message); return springBack(c); }
+  stamp(c, 0);
+  if (d.state !== 'open') { toast('Already handled'); return springBack(c); }
+  c.d = d; c.fills = null; c.later = null;
+  if (DECISIONS[S.i] && DECISIONS[S.i].id === d.id) DECISIONS[S.i] = d;
+  c.front.innerHTML = frontHTML(d); fitFace(c.front, 1);
+  c.backSide = null; setBack(c, 'right');
+  c.side = 'front';
+  await animate(c, { ry: 0, wrap: [0, 0, 0, 1], ms: 520, ease: 'spring' });
+  c.busy = false; S.locked = false;
+  toast('New messages came in. Take another look.');
+  announce(`Updated: ${d.title}`);
+}
 async function play(c, dir, dx = 0, dy = 0, vx = 0) {
   c.busy = true; S.locked = true;
   let chosen = c.kind === 'wild' ? { ...c.src.v, viaVoice: true } : c.d.options[c.side];
@@ -386,8 +403,11 @@ async function play(c, dir, dx = 0, dy = 0, vx = 0) {
   try {
     res = await api(`/api/cards/${c.d.id}/decide`, c.kind === 'wild'
       ? { choice: 'proposal', proposal_id: c.src.v.id, fills: c.fills || null, edits }
-      : { choice: c.side, fills: c.fills || null, edits });
-  } catch (e) { toast(e.message); await springBack(c); return; }
+      : { choice: c.side, fills: c.fills || null, edits, version: c.d.version });
+  } catch (e) {
+    if (e.status === 409 && e.detail && e.detail.stale != null) return restale(c);
+    toast(e.message); await springBack(c); return;
+  }
   chosen = { ...chosen, actions: res.actions.length ? res.actions : [{ ch: 'calendar', who: 'You', what: 'Nothing sent. You’ll handle it.' }] };
   const sgn = dir === 'left' ? -1 : 1;
   const w = app.clientWidth;

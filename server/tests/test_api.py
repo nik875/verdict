@@ -138,6 +138,41 @@ def test_failed_send_shows_on_card(env):
     assert client.get(f"/api/cards/{c['id']}").json()['state'] == 'decided'
 
 
+def test_resend_after_partial_failure_skips_what_went_out(env):
+    sim, client = env
+    ch, c = _ask(sim, client)
+    s = sim.app.slack[EQ]
+    real, calls = s._chat_postMessage, []
+
+    def second_fails(**p):
+        calls.append(p)
+        return {'ok': False, 'error': 'not_in_channel'} if len(calls) == 2 else real(**p)
+    s._chat_postMessage = second_fails
+    r = client.post(f"/api/cards/{c['id']}/decide", json={'choice': 'right'}).json()
+    assert len(r['actions']) == 2
+    client.post('/api/sim', json={'advance': 6})
+    again = client.get(f"/api/cards/{c['id']}").json()
+    assert again['state'] == 'open' and again['failed_decision'] == r['decision_id']
+    s._chat_postMessage = real
+    # swiping the same option again sends only the message that failed
+    r2 = client.post(f"/api/cards/{c['id']}/decide", json={'choice': 'right', 'version': again['version']}).json()
+    assert len(r2['actions']) == 1
+    assert client.post(f"/api/decisions/{r['decision_id']}/retry").status_code == 409
+    client.post('/api/sim', json={'advance': 6})
+    done = client.get(f"/api/cards/{c['id']}").json()
+    assert done['state'] == 'decided' and not done['error']
+
+
+def test_decide_on_stale_version_is_refused(env):
+    sim, client = env
+    ch, c = _ask(sim, client)
+    r = client.post(f"/api/cards/{c['id']}/decide", json={'choice': 'left', 'version': c['version'] - 1})
+    assert r.status_code == 409 and r.json()['detail'] == {'stale': c['version']}
+    assert client.get(f"/api/cards/{c['id']}").json()['state'] == 'open'
+    r = client.post(f"/api/cards/{c['id']}/decide", json={'choice': 'left', 'version': c['version']})
+    assert r.status_code == 200
+
+
 def test_push_subscribe_validation(env):
     sim, client = env
     assert client.post('/api/push/subscribe', json={'endpoint': 'http://x'}).status_code == 400
@@ -168,6 +203,6 @@ def test_slack_events_signature_and_ingest(env):
 def test_sim_controls(env):
     sim, client = env
     st = client.get('/api/sim').json()
-    assert st['paused'] and st['now'] == '2026-12-10T14:00:00.000Z'
+    assert st['sim'] and st['paused'] and st['now'] == '2026-12-10T14:00:00.000Z'
     st = client.post('/api/sim', json={'advance': 3600}).json()
     assert st['now'] == '2026-12-10T15:00:00.000Z'

@@ -42,6 +42,7 @@ class Decide(BaseModel):
     proposal_id: str | None = None
     fills: dict[str, str] | None = None
     edits: dict[int, str] | None = None   # action index -> text, from the message editor
+    version: int | None = None        # the card version the phone showed; an option from an older one is refused
 
 
 class Revise(BaseModel):
@@ -128,7 +129,7 @@ def create_app(sim: SimApp | None = None, ticker: bool = True, signing_secret: s
     @api.post('/api/cards/{cid}/decide')
     def decide(cid: str, body: Decide):
         return run(S().actions.decide, cid, body.choice, fills=body.fills, proposal_id=body.proposal_id,
-                   edits=body.edits)
+                   edits=body.edits, version=body.version)
 
     @api.post('/api/cards/{cid}/dismiss')
     def dismiss(cid: str):
@@ -186,7 +187,7 @@ def create_app(sim: SimApp | None = None, ticker: bool = True, signing_secret: s
     @api.get('/api/sim')
     def sim_state():
         s = S()
-        return dict(s.clock.state(), open=s.db.one("SELECT COUNT(*) n FROM cards WHERE state='open'")['n'])
+        return dict(s.clock.state(), sim=True, open=s.db.one("SELECT COUNT(*) n FROM cards WHERE state='open'")['n'])
 
     @api.post('/api/sim')
     def sim_ctl(body: SimCtl):
