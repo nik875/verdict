@@ -4,10 +4,12 @@
 
      welcome        Connect Google, Connect Slack (then "Connect another workspace"), Continue
      install        how to Add to Home Screen from Safari, Continue (skipped inside the installed app)
+     tutorial       a sample card that teaches the swipes (app.js runTutorial); nothing is sent. The server is already
+                    backfilling what was just connected, so the first real cards are being framed meanwhile
      notifications  one button for the iOS permission prompt (only in the installed app: Safari on iOS has no push)
 
-   Afterwards the avatar in the top bar opens the account panel: what's connected (connect or disconnect each), and
-   Sign out.
+   Afterwards the avatar in the top bar opens the account panel: what's connected (connect or disconnect each), Show
+   tutorial, and Sign out.
 
    In dev mode (<html data-mode="dev">) there is no setup and no account panel: runSetup() returns at once. */
 (() => {
@@ -30,6 +32,7 @@
 
   function screenFor(st) {
     if (!st.steps.welcome) return 'welcome';
+    if (!st.steps.tutorial && window.runTutorial) return 'tutorial';
     if (!st.steps.install && !standalone()) return 'install';
     if (!st.steps.notifications && standalone() && pushable() && Notification.permission !== 'denied') return 'notifications';
     return null;
@@ -81,8 +84,15 @@
           </div>
           <p class="setup-error" role="alert" ${error ? '' : 'hidden'}>${esc(error)}</p>
         </div>
+        <button class="setup-primary acct-tut" type="button">Show tutorial</button>
         <form method="post" action="/logout"><button class="setup-primary acct-out" type="submit">Sign out</button></form>`;
       el.querySelector('.acct-close').onclick = close;
+      el.querySelector('.acct-tut').onclick = async () => {
+        close();
+        if (!window.runTutorial) return;
+        try { await window.runTutorial(); } catch (_) {}
+        window.restartDeck?.();
+      };
       el.querySelectorAll('[data-away]').forEach(a => a.onclick = () => sessionStorage.setItem(REOPEN, '1'));
       el.querySelectorAll('.conn-x').forEach(b => b.onclick = async () => {
         if (!b.classList.contains('sure')) {   // the first tap asks, the second disconnects
@@ -161,7 +171,7 @@
           return resolve();
         }
         if (s !== shown) { el.classList.remove('in'); void el.offsetWidth; el.classList.add('in'); shown = s; }
-        ({ welcome, install, notifications })[s]();
+        ({ welcome, tutorial, install, notifications })[s]();
       }
 
       function welcome() {
@@ -191,6 +201,16 @@
             if (sig(n) !== sig(st)) { st = n; show(); }
           } catch (_) {}
         }, 3000);
+      }
+
+      // the sample card, on the deck itself; meanwhile the server is backfilling and framing the first real cards
+      async function tutorial() {
+        el.hidden = true;
+        app.classList.remove('in-setup');
+        try { await window.runTutorial({ setup: true }); } catch (_) {}
+        app.classList.add('in-setup');
+        el.hidden = false;
+        done('tutorial');
       }
 
       function install() {

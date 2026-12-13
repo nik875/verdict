@@ -1,7 +1,7 @@
 """Production-only routes: the setup sequence's state (SETUP-SPEC.md screens 2-4) and the Google and Slack OAuth flows.
 
 - `GET /api/setup`: which setup screens this account has finished, and what's connected. `POST /api/setup {step}`
-  records a screen as done (welcome | install | notifications). Progress is kept on the server per account, so every
+  records a screen as done (welcome | tutorial | install | notifications). Progress is kept on the server per account, so every
   launch, in Safari or the installed app, resumes at the right screen.
 - `POST /api/account/disconnect {key}`: the account panel's Disconnect (google | slack:<team_id>).
 - `GET /auth/google/start`, `/auth/slack/start[?another=1]`: redirect to the provider's approval screen.
@@ -24,7 +24,7 @@ from pydantic import BaseModel
 from . import google_http
 from .slack_http import oauth_access
 
-STEPS = ('welcome', 'install', 'notifications')
+STEPS = ('welcome', 'tutorial', 'install', 'notifications')
 STATE_TTL_S = 15 * 60
 SLACK_USER_SCOPES = ['channels:history', 'groups:history', 'im:history', 'mpim:history',
                      'channels:read', 'groups:read', 'im:read', 'mpim:read', 'users:read',

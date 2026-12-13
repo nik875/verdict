@@ -376,6 +376,8 @@ const sideRy = (side, c) => side === 'open' ? (c && c.openRy) || 180 : (side ===
 const isSched = c => !!(c.later && c.later.mode === 'schedule');
 const backTo = c => (c.side === 'remind' && isSched(c) ? c.later.forSide : 'front');
 function intent(c, dir) {
+  // the tutorial's sample card goes one way: left, back, right, then send the right one
+  if (c.tut && ((c.side === 'front' && dir === 'right' && !c.tut.seenLeft) || (c.side === 'left' && dir === 'left'))) return 'push';
   // nothing to send from the open face: the way it was turned it only gives a little; the other way turns it back
   if (c.side === 'open') return Math.sign(c.openRy) === (dir === 'right' ? 1 : -1) ? 'push' : 'back';
   if (c.side === 'remind') return 'back';
@@ -429,7 +431,7 @@ async function release(c, dx, dy, vx, cancelled) {
     c.busy = true;
     await spring(c, { ry: sideRy(c.side, c), vx: vx * 1000 });
     c.busy = false;
-    return nudgeMic(c);
+    return c.tut ? tutNudge() : nudgeMic(c);
   }
   if (!cancelled && (Math.abs(dx) > need || flick)) {
     if (what === 'flip') return flip(c, dir, vx);
@@ -466,6 +468,7 @@ async function flip(c, to, vx = 0) {
   }
   c.side = to;
   c.busy = false;
+  if (c.tut) return tutStep(c);
   announce(to === 'front' ? c.d.title : to === 'remind' ? 'Remind me: ' + remindWhen(c.later)
     : to === 'open' ? 'No suggested reply. Hold the mic or type what you want.' : `Option: ${c.d.options[to].title}. Swipe ${to} again to send.`);
 }
@@ -518,7 +521,8 @@ async function play(c, dir, dx = 0, dy = 0, vx = 0) {
   const edits = Object.fromEntries(chosen.actions.map((a, i) => [i, a.msg]).filter(([, m]) => m != null));
   if (need.length) { await springBack(c); return openFill(c, need, dir); }
   let res;
-  try {
+  if (c.tut) res = { actions: chosen.actions };   // the tutorial's card: nothing goes to the server
+  else try {
     res = await api(`/api/cards/${c.d.id}/decide`, c.kind === 'wild'
       ? { choice: 'proposal', proposal_id: c.src.v.id, fills: c.fills || null, edits }
       : { choice: c.side, fills: c.fills || null, edits, version: c.d.version, slot: c.pick || null });
@@ -543,6 +547,7 @@ async function play(c, dir, dx = 0, dy = 0, vx = 0) {
     ms, ease: 'throw',
   });
   c.slot.remove();
+  if (c.tut) { tutHint(null); await recap(chosen); return c.tut.done(); }
   if (c.kind === 'wild' && S.active) { const under = S.active.slot; under.classList.add('gone'); setTimeout(() => under.remove(), 450); }
   record('played', chosen);
   showUndo(res.decision_id, S.i);
@@ -565,7 +570,7 @@ async function press(dir) {
     c.busy = true;
     await spring(c, { ry: sideRy(c.side, c), vx: (dir === 'left' ? -1 : 1) * 700 });
     c.busy = false;
-    nudgeMic(c);
+    c.tut ? tutNudge() : nudgeMic(c);
   }
   else if (what === 'back') c.kind === 'wild' ? dismissWild(dir) : flip(c, backTo(c));
   else {
@@ -580,6 +585,7 @@ async function press(dir) {
 let spaceDown = false;
 addEventListener('keydown', e => {
   if (C || M || e.target.closest?.('textarea, input, .act')) return;
+  if (S && S.tutorial && e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;   // the tutorial only swipes
   if (e.key === 'ArrowLeft') { e.preventDefault(); if (!e.repeat) press('left'); }
   else if (e.key === 'ArrowRight') { e.preventDefault(); if (!e.repeat) press('right'); }
   else if ((e.key === 'x' || e.key === 'X') && !S.wild) { skipCard(S.active); }
@@ -1218,7 +1224,7 @@ function finish() {
 
 /* ---------- Live deck: new cards join the end; cards handled elsewhere leave ---------- */
 async function refreshDeck() {
-  if (!S || S.locked && !app.classList.contains('finished')) return;
+  if (!S || S.tutorial || S.locked && !app.classList.contains('finished')) return;
   let cards;
   try { cards = await loadDeck(); } catch (_) { return; }
   const open = new Map(cards.map(d => [d.id, d]));
@@ -1589,6 +1595,110 @@ function toast(msg) {
 }
 
 /* =========================================================
+   Tutorial: one sample card, the real gestures, nothing sent.
+   Runs during setup (right after connecting, while the server
+   backfills and frames the first cards), from the account
+   panel's "Show tutorial", and in dev with ?tutorial.
+   ========================================================= */
+const TUT_CARD = {
+  id: 'tutorial', title: 'Move the vendor demo?', version: 0,
+  source: { ch: 'slack', from: 'Sam (sample)', time: '9:41 AM' },
+  summary: 'Sam asks if Thursday’s vendor demo can move to Friday morning. You’re free Friday at 10.',
+  options: {
+    left: { short: 'Keep Thursday', title: 'Keep it on Thursday', summary: '',
+      actions: [{ ch: 'slack', who: 'Sam (sample)', what: 'Let’s keep Thursday. That slot still works best for me.' }] },
+    right: { short: 'Move to Friday', title: 'Move it to Friday at 10', summary: '',
+      actions: [{ ch: 'slack', who: 'Sam (sample)', what: 'Friday at 10 works. Go ahead and move it.' }] },
+  },
+};
+const ARROW = d => `<svg class="coach-arrow ${d}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d === 'left' ? 'M19 12H5M11 6l-6 6 6 6' : 'M5 12h14M13 6l6 6-6 6'}"/></svg>`;
+let coachEl = null;
+function tutHint(text, dir) {
+  if (!coachEl) return;
+  if (!text) { coachEl.classList.remove('on'); return; }
+  coachEl.innerHTML = `${dir === 'left' ? ARROW('left') : ''}<span>${text}</span>${dir === 'right' ? ARROW('right') : ''}`;
+  coachEl.classList.remove('on'); void coachEl.offsetWidth; coachEl.classList.add('on');
+  announce(text);
+}
+// what to do next, from the face that's up
+function tutStep(c) {
+  if (c.side === 'left') c.tut.seenLeft = true;
+  if (c.side === 'left') tutHint('That’s the first suggestion. Swipe right to go back.', 'right');
+  else if (c.side === 'right') tutHint('The second suggestion. Swipe right again to accept it.', 'right');
+  else if (c.tut.seenLeft) tutHint('Now swipe right to see the second suggestion.', 'right');
+  else tutHint('Swipe left to see the first suggestion.', 'left');
+}
+function tutNudge() {
+  coachEl?.classList.remove('nudge'); void coachEl?.offsetWidth; coachEl?.classList.add('nudge');
+}
+function tutScreen(html, button) {
+  const el = document.createElement('section');
+  el.className = 'setup tut-screen in';
+  el.setAttribute('role', 'dialog');
+  el.innerHTML = `<div class="setup-body">${html}</div><button class="setup-primary" type="button">${button}</button>`;
+  app.appendChild(el);
+  const b = $('.setup-primary', el);
+  b.focus();
+  return new Promise(resolve => b.addEventListener('click', () => {
+    el.classList.add('out'); setTimeout(() => el.remove(), 260); resolve();
+  }, { once: true }));
+}
+let tutoring = false;
+window.runTutorial = async function runTutorial({ setup = false } = {}) {
+  if (tutoring) return;
+  tutoring = true;
+  const seen = S ? S.seen : new Set();
+  table.querySelectorAll('.slot:not(.deck-slot), .end').forEach(el => el.remove());
+  deckSlot.innerHTML = '';
+  app.classList.remove('finished');
+  app.classList.add('in-tutorial');
+  S = { i: 0, results: [], active: null, wild: null, locked: true, t0: performance.now(), seen, tutorial: true };
+  const bar = document.createElement('div');
+  bar.className = 'tut-bar';
+  bar.innerHTML = '<span>Tutorial · nothing is sent</span><button type="button" class="tut-skip">Skip</button>';
+  $('.topbar').appendChild(bar);
+  coachEl = document.createElement('div');
+  coachEl.className = 'coach';
+  coachEl.setAttribute('aria-hidden', 'true');
+  app.appendChild(coachEl);
+  let skip;
+  const skipped = new Promise(r => { skip = r; });
+  $('.tut-skip', bar).onclick = () => skip('skip');
+  try {
+    const go = await Promise.race([skipped, tutScreen(`
+      <h1>Welcome to Verdict!</h1>
+      <p class="setup-lede">Each card is something someone is waiting on you for, with two suggested replies. Here’s a sample card to learn the swipes.</p>
+      <p class="setup-lede">This is just the tutorial: nothing you do here is sent, and no actions are taken.</p>`, 'Start')]);
+    if (go === 'skip') return;
+    const c = makeCard('decision', TUT_CARD);
+    c.slot.classList.add('tut');
+    S.active = c;
+    let done;
+    c.tut = { seenLeft: false, done: () => done('done') };
+    const finished = new Promise(r => { done = r; });
+    setWrap(c, 0, 6, 0, 0.985);
+    await nextFrame();
+    await animate(c, { ry: 0, wrap: [0, 0, 0, 1], ms: 680, ease: 'deal', lift: true });
+    c.side = 'front'; setBack(c, 'left');
+    c.busy = false; S.locked = false;
+    tutStep(c);
+    if (await Promise.race([skipped, finished]) === 'skip') return;
+    bar.remove();
+    await Promise.race([skipped, tutScreen(`
+      <h1>That’s it</h1>
+      <p class="setup-lede">Swipe to see a suggestion, swipe the same way again to accept it, or the other way to go back. On a real card, accepting sends the replies. You get a few seconds to undo.</p>
+      <p class="setup-lede">${setup ? 'Your first cards are being prepared from your recent messages.' : 'Nothing was sent: this was the tutorial.'}</p>`, setup ? 'Continue' : 'Go to my cards')]);
+  } finally {
+    bar.remove(); coachEl.remove(); coachEl = null;
+    table.querySelectorAll('.slot:not(.deck-slot)').forEach(el => el.remove());
+    app.querySelectorAll('.tut-screen').forEach(el => el.remove());
+    app.classList.remove('in-tutorial');
+    S = { ...S, tutorial: false, active: null, locked: true };
+    tutoring = false;
+  }
+};
+
+/* =========================================================
    Boot
    ========================================================= */
 let starting = false;
@@ -1623,6 +1733,7 @@ async function start() {
   } finally { starting = false; }
 }
 document.addEventListener('gesturestart', e => e.preventDefault());
+window.restartDeck = start;   // after the tutorial from the account panel
 /* ---------- Simulation clock (dev mode's desktop stage note only) ---------- */
 const DEV = document.documentElement.dataset.mode === 'dev';
 async function showSim() {
@@ -1640,11 +1751,15 @@ navigator.serviceWorker?.addEventListener('message', e => { if (e.data?.type ===
 setInterval(refreshDeck, 10000);
 // a newer build on the server: reload between cards, so an open tab never runs old code against new cards
 setInterval(async () => {
-  if (S && S.locked) return;
+  if (S && (S.locked || S.tutorial)) return;
   try {
     const r = await fetch('/api/build', { cache: 'no-store' });
     const { build } = await r.json();
     if (build && document.documentElement.dataset.build && build !== document.documentElement.dataset.build) location.reload();
   } catch (_) {}
 }, 15000);
-(window.runSetup ? window.runSetup() : Promise.resolve()).catch(() => {}).then(start);   // production: setup first
+// production: setup first (it includes the tutorial). Dev, or anyone: ?tutorial shows it before the deck.
+const wantTutorial = new URLSearchParams(location.search).has('tutorial');
+if (wantTutorial) { const q = new URLSearchParams(location.search); q.delete('tutorial'); history.replaceState(null, '', location.pathname + (q.size ? '?' + q : '')); }
+(window.runSetup ? window.runSetup() : Promise.resolve()).catch(() => {})
+  .then(() => wantTutorial && window.runTutorial()).catch(() => {}).then(start);

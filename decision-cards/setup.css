@@ -83,3 +83,32 @@ a.conn:active { opacity: .8; }
 .conn-x:disabled { opacity: .6; }
 .acct form { width: 100%; max-width: 380px; margin: 0 auto; }
 .acct-out { background: none; border: 1px solid #2c3038; color: #e0675d; }
+
+/* Tutorial (app.js runTutorial): the sample card, a coach line under it, and a label + Skip in the top bar. */
+.app.in-tutorial .count, .app.in-tutorial .avatar { visibility: hidden; }
+.tut-bar {
+  position: absolute; inset: 0 14px; display: flex; align-items: center; justify-content: center;
+  font: 500 13px/1 var(--sans); color: #b5ad9d; letter-spacing: .02em;
+}
+.tut-skip {
+  position: absolute; right: 0; padding: 7px 12px; border-radius: 999px; border: 1px solid #2c3038; background: none;
+  color: #b5ad9d; font: 500 13px/1 var(--sans); cursor: pointer;
+}
+.slot.tut .face * { pointer-events: none; }   /* the sample card only swipes: its buttons do nothing */
+.coach {
+  position: absolute; left: 50%; bottom: max(30px, calc(env(safe-area-inset-bottom) + 14px)); z-index: 45;
+  display: flex; align-items: center; gap: 10px; width: max-content; max-width: calc(100% - 40px); padding: 12px 18px;
+  border-radius: 16px; background: rgba(16,18,22,.92); color: var(--ivory); box-shadow: 0 12px 30px rgba(0,0,0,.35);
+  font: 600 15px/1.35 var(--sans); text-align: center; pointer-events: none;
+  opacity: 0; transform: translate(-50%, 10px); transition: opacity .3s, transform .4s var(--ease-back);
+}
+.coach.on { opacity: 1; transform: translate(-50%, 0); }
+.coach.nudge { animation: coachNudge .45s; }
+@keyframes coachNudge { 20%, 60% { margin-left: -6px; } 40%, 80% { margin-left: 6px; } }
+.coach-arrow { width: 22px; height: 22px; flex: none; color: var(--gold-hi); }
+.coach-arrow.left { animation: arrowL 1.2s ease-in-out infinite; }
+.coach-arrow.right { animation: arrowR 1.2s ease-in-out infinite; }
+@keyframes arrowL { 50% { transform: translateX(-6px); } }
+@keyframes arrowR { 50% { transform: translateX(6px); } }
+@media (prefers-reduced-motion: reduce) { .coach-arrow { animation: none !important; } }
+.acct-tut { margin-top: 0; background: none; border: 1px solid #2c3038; color: var(--ivory); }

@@ -92,11 +92,11 @@ def test_dev_mode_has_sim_and_no_setup(tmp_path):
 def test_setup_steps_are_saved_per_account(live):
     a, c = live
     st = c.get('/api/setup').json()
-    assert st['steps'] == {'welcome': False, 'install': False, 'notifications': False}
+    assert st['steps'] == {'welcome': False, 'tutorial': False, 'install': False, 'notifications': False}
     assert st['google'] == {'configured': True, 'connected': False, 'email': None, 'error': None, 'backfill': None}
     assert c.post('/api/setup', json={'step': 'welcome'}).json()['steps']['welcome'] is True
     assert c.post('/api/setup', json={'step': 'bogus'}).status_code == 400
-    assert c.get('/api/setup').json()['steps'] == {'welcome': True, 'install': False, 'notifications': False}
+    assert c.get('/api/setup').json()['steps'] == {'welcome': True, 'tutorial': False, 'install': False, 'notifications': False}
     assert a.db.get('setup:local')['welcome']
 
 

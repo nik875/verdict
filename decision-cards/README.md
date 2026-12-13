@@ -22,6 +22,10 @@ prints. HTTPS is needed for the mic, notifications and "Add to Home Screen".
 
 ## How it works
 
+- **Tutorial.** On first setup, right after connecting accounts, a sample card teaches the swipes: left for the first
+  suggestion, right to go back, right for the second, right again to accept. Nothing is sent. Meanwhile the server is
+  already backfilling the new accounts and framing the first real cards. The account panel's **Show tutorial** runs it
+  again, and `?tutorial` shows it in dev mode.
 - **One card fills the screen.** Above it is only the position in the stack (1/3).
 - **Swipe left or right** to turn the card to that option. It turns in place, with no movement, and commits past halfway.
   The option shows a one-line summary and who hears from you, and how.
