@@ -92,10 +92,11 @@ class GoogleStub:
             lab |= set(add_labels); lab -= set(remove_labels)
             return {'id': e.id, 'threadId': e.thread_id, 'labelIds': sorted(lab)}
 
-    def gmail_send(self, to: str, subject: str, body: str, thread_id: str | None = None, in_reply_to: str | None = None):
+    def gmail_send(self, to: str, subject: str, body: str, thread_id: str | None = None, in_reply_to: str | None = None,
+                   html: str | None = None):
         with self._lock:
             self._log('gmail.users.messages.send', to=to, subject=subject, body=body, threadId=thread_id,
-                      inReplyTo=in_reply_to)
+                      inReplyTo=in_reply_to, html=html)
             mid = f'sent{next(self._ids):06d}'
             e = H.Email(f'sent:{mid}', mid, thread_id or mid, self._now(), H.CHRIS_EMAIL, subject, body, True, 0)
             self.sent.append(e)

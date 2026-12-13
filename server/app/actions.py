@@ -10,6 +10,7 @@ Every agent-sent message ends with TAG, added here, so the text Chris approved i
 from __future__ import annotations
 
 import datetime as D
+import html
 import json
 import re
 import uuid
@@ -20,7 +21,10 @@ from .pipeline import card_messages, fmt, load_card, people_line
 from .recipients import card_context, resolve, resolve_all
 from .timeutil import iso, local, parse
 
-TAG = "— sent by Chris's assistant"
+VERDICT_URL = 'https://verdict.kalidasu.com'
+TAG = '— Sent by Verdict AI Assistant'   # as stored and shown; each platform links "Verdict" when it goes out
+SLACK_TAG = f'— Sent by <{VERDICT_URL}|Verdict> AI Assistant'
+HTML_TAG = f'— Sent by <a href="{VERDICT_URL}">Verdict</a> AI Assistant'
 PLACEHOLDER = re.compile(r'\[[^\[\]\n]{1,60}\]')
 DEFAULT_UNDO_S = 5
 
@@ -32,6 +36,17 @@ class ActionError(Exception):
 
 def with_tag(text: str) -> str:
     return f'{text.rstrip()}\n{TAG}'
+
+
+def slack_text(text: str) -> str:
+    """The tagged text as Slack mrkdwn: "Verdict" in the tag links to the app."""
+    return text[:-len(TAG)] + SLACK_TAG if text.endswith(TAG) else text
+
+
+def email_html(text: str) -> str:
+    """The HTML part of an email, next to its plain text: the same words, with "Verdict" in the tag a link."""
+    body, tag = (text[:-len(TAG)], HTML_TAG) if text.endswith(TAG) else (text, '')
+    return '<div>' + (html.escape(body) + tag).replace('\n', '<br>\n') + '</div>'
 
 
 def placeholders(actions: list[dict]) -> list[str]:
@@ -369,14 +384,14 @@ class Actions:
                     o = sa.client.call('conversations.open', users=','.join(t.get('users') or [t['user']]))
                     if not o.get('ok'): raise RuntimeError(o.get('error'))
                     channel = o['channel']['id']
-                p = {'channel': channel, 'text': r['text']}
+                p = {'channel': channel, 'text': slack_text(r['text'])}
                 if t.get('thread_ts'): p['thread_ts'] = t['thread_ts']
                 res = sa.client.call('chat.postMessage', **p)
                 if not res.get('ok'): err = res.get('error', 'slack error')
                 else: pid = f"slack:{sa.team_id}:{channel}:{res['ts']}"
             elif t['type'] == 'email':
                 res = self.conn.google.gmail_send(t['to'], t.get('subject', ''), r['text'], t.get('thread_id'),
-                                                  t.get('in_reply_to'))
+                                                  t.get('in_reply_to'), html=email_html(r['text']))
                 if 'error' in res: err = res['error'].get('message', 'gmail error')
                 else: pid = f"gmail:{res['id']}"
             else:

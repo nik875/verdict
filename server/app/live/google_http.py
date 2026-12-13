@@ -184,7 +184,8 @@ class GoogleHTTP:
         return self._req('POST', GMAIL + f'messages/{msg_id}/modify',
                          json={'addLabelIds': list(add_labels), 'removeLabelIds': list(remove_labels)})
 
-    def gmail_send(self, to: str, subject: str, body: str, thread_id: str | None = None, in_reply_to: str | None = None):
+    def gmail_send(self, to: str, subject: str, body: str, thread_id: str | None = None, in_reply_to: str | None = None,
+                   html: str | None = None):
         msg = EmailMessage()
         msg['To'] = to
         msg['Subject'] = subject
@@ -192,6 +193,8 @@ class GoogleHTTP:
             msg['In-Reply-To'] = in_reply_to
             msg['References'] = in_reply_to
         msg.set_content(body)
+        if html:
+            msg.add_alternative(html, subtype='html')
         raw = base64.urlsafe_b64encode(msg.as_bytes()).decode().rstrip('=')
         payload = {'raw': raw}
         if thread_id:

@@ -3,7 +3,7 @@ import datetime as D
 
 import pytest
 
-from app.actions import TAG, ActionError
+from app.actions import SLACK_TAG, TAG, ActionError
 from app.timeutil import iso, parse
 
 from conftest import EQ, IDS, first
@@ -29,7 +29,7 @@ def test_decide_waits_for_undo_window_then_sends_with_tag(sim):
     assert _posted(sim) == []
     sim.tick(4)
     (m,) = _posted(sim)
-    assert m.channel == ch and m.text == f'Yes, go ahead.\n{TAG}'
+    assert m.channel == ch and m.text == f'Yes, go ahead.\n{SLACK_TAG}'
     assert sim.db.one('SELECT status FROM decisions WHERE id=?', (r['decision_id'],))['status'] == 'done'
 
 
@@ -80,7 +80,7 @@ def test_handoff_sends_two_messages(sim):
     sim.tick(6)
     posted = _posted(sim)
     assert {m.channel for m in posted} == {IDS.ea_dm, ch}   # the assistant's DM and the asker
-    assert all(m.text.endswith(TAG) for m in posted)
+    assert all(m.text.endswith(SLACK_TAG) for m in posted)
 
 
 def test_read_cursor_marks_after_send(sim):
@@ -260,3 +260,13 @@ def test_schedule_option_books_the_picked_slot(sim):
     assert parse(ev['end']['dateTime']) - parse(ev['start']['dateTime']) == D.timedelta(minutes=30)
     (m,) = _posted(sim)
     assert m.text.startswith('Happy to talk. Does Friday at 11:30 AM CT work?')
+
+
+def test_tag_links_verdict_on_each_platform():
+    from app.actions import email_html, slack_text, with_tag
+    t = with_tag('Fine by me <3')
+    assert t == 'Fine by me <3\n— Sent by Verdict AI Assistant'
+    assert slack_text(t) == 'Fine by me <3\n— Sent by <https://verdict.kalidasu.com|Verdict> AI Assistant'
+    assert email_html(t) == ('<div>Fine by me &lt;3<br>\n— Sent by <a href="https://verdict.kalidasu.com">Verdict</a>'
+                             ' AI Assistant</div>')
+    assert slack_text('untagged') == 'untagged'

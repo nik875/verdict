@@ -7,7 +7,7 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
-from app.actions import TAG
+from app.actions import SLACK_TAG
 from app.api import create_app
 from app.engine import SimApp
 
@@ -80,7 +80,7 @@ def test_message_editor_edit_is_what_sends(env):
     r = client.post(f"/api/cards/{c['id']}/decide", json={'choice': 'left', 'edits': {'0': 'Thursday at 3 works'}})
     assert r.status_code == 200 and r.json()['actions'][0]['what'] == 'Thursday at 3 works'
     client.post('/api/sim', json={'advance': 6})
-    assert sim.app.slack[EQ].posted[-1].text == f'Thursday at 3 works\n{TAG}'
+    assert sim.app.slack[EQ].posted[-1].text == f'Thursday at 3 works\n{SLACK_TAG}'
     ch, c = _ask(sim, client, 'When can you meet the week after?')
     assert client.post(f"/api/cards/{c['id']}/decide", json={'choice': 'left', 'edits': {'5': 'x'}}).status_code == 422
 
@@ -94,7 +94,7 @@ def test_revise_and_send_proposal(env):
     client.post(f"/api/cards/{c['id']}/decide", json={'choice': 'proposal', 'proposal_id': p2['id']})
     client.post('/api/sim', json={'advance': 6})
     (m,) = sim.app.slack[EQ].posted
-    assert m.text == f'Actually just say thanks\n{TAG}'
+    assert m.text == f'Actually just say thanks\n{SLACK_TAG}'
 
 
 def test_dismiss(env):
