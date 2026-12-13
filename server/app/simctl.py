@@ -14,11 +14,13 @@ A snapshot is taken before every step: the database (SQLite backup), the stubs' 
 calendar blocks), the clock and the panel log. Restoring one is exact. The model isn't rolled back: with the real model,
 replaying a step calls it again (unless the model is cached, see below).
 
-Look-ahead (`lookahead()`): whenever the state changes, a background thread copies it into a shadow SimApp and runs the
-next step there, assuming Chris will click Next event. First it jumps the shadow ahead LOOKAHEAD_ARRIVALS messages in a
-single tick, so the upcoming batches are framed in parallel, then it steps the way Next event does. With the model
-behind `llm_cache.CachedLLM`, the real step then finds its calls answered (or waits on the ones still running). A newer
-state change cancels a look-ahead in progress.
+Look-ahead (`lookahead()`): whenever the state changes, a background thread copies the state into a shadow SimApp and
+runs the next step there, assuming Chris will click Next event, while he is still reading the current card. Next to it a
+prefetcher takes the upcoming messages into a second copy, cuts them into batches the way the pipeline does, and frames
+them, earliest first, PARALLEL at a time, until the step has found the event. Framing a card is several model calls in
+a row (write, read back, revise), so the step alone would find the event one card-chain at a time; with the prefetcher
+it mostly waits on chains already running. With the model behind `llm_cache.CachedLLM`, the real step then finds its
+calls answered (or waits on the ones still running). A newer state change cancels a look-ahead in progress.
 """
 from __future__ import annotations
 
@@ -31,14 +33,15 @@ import sqlite3
 import threading
 import traceback
 
-from .engine import EXPIRE_D, SimApp
-from .pipeline import BATCH_S, load_card
+from concurrent.futures import ThreadPoolExecutor
+
+from .engine import EXPIRE_D, PURGE_D, SimApp
+from .pipeline import BATCH_S, FRAME_MAX, PARALLEL, eligible, frame_input, load_card
 from .stubs import history as H
 from .timeutil import CENTRAL, iso, local, parse
 
 INSTALL_HOUR = 18           # "installed that evening"
 EVENT_CAP_D = 7             # Next event gives up after a week of simulated time with no deck change
-LOOKAHEAD_ARRIVALS = 40     # how far the look-ahead jumps in one parallel tick before stepping
 _SLACK_STATE = ('posted', 'last_read', 'extra_channels', 'injected')
 _GOOGLE_STATE = ('sent', 'labels', 'app_events')
 _REASON = {'decided': 'Chris answered it himself', 'withdrawn': 'Nothing left for Chris', 'expired': 'Open 7 days',
@@ -84,22 +87,19 @@ class SimControls:
         return ctl
 
     def _lookahead(self, gen: int, snap: dict, a: SimApp):
-        ctls = []
+        ctls, found, pf = [], threading.Event(), None
         stale = lambda: self.gen != gen   # noqa: E731
         try:
-            # 1. jump ahead in one tick: the batches that close by then are framed in parallel
-            warm = self._shadow(a, snap); ctls.append(warm)
-            i = bisect.bisect_right(self.arrivals, iso(snap['now']))
-            if i < len(self.arrivals):
-                horizon = min(parse(self.arrivals[min(i + LOOKAHEAD_ARRIVALS, len(self.arrivals) - 1)]),
-                              snap['now'] + D.timedelta(days=EVENT_CAP_D))
-                warm.app.clock.set(horizon + D.timedelta(seconds=BATCH_S + 1))
-                warm.app.engine.tick()
-            if stale(): return
-            # 2. the step itself, as Next event will run it; its calls are now mostly answered
+            pre = self._shadow(a, snap); ctls.append(pre)
             ctl = self._shadow(a, snap); ctls.append(ctl)
             ctl.cancelled = stale
-            deltas, _, done = ctl._step()
+            pf = threading.Thread(target=self._prefetch, args=(pre, snap['now'], lambda: stale() or found.is_set()),
+                                  daemon=True)
+            pf.start()
+            try:
+                deltas, _, done = ctl._step()
+            finally:
+                found.set()
             if not stale():
                 self.ahead = {'state': 'ready', 'from': iso(snap['now']), 'at': iso(ctl.app.clock.now()),
                               'changes': len(deltas), 'done': done}
@@ -110,9 +110,56 @@ class SimControls:
             if not stale():
                 self.ahead = {'state': 'failed', 'from': iso(snap['now']), 'error': repr(e)[:200]}
         finally:
+            found.set()
+            if pf:
+                pf.join()   # its calls still run on the shadow database: close it only after
             snap['db'].close()
             for c in ctls:
                 c.app.db.conn.close()
+
+    def _prefetch(self, pre: 'SimControls', now: D.datetime, stop):
+        """Frame the batches after `now`, earliest first, PARALLEL at a time, until stop(). Only the model calls count:
+        the shadow they run on is thrown away. A batch's input is built as the step will build it (after the purge
+        as of its close), in time order, and only its model calls run in parallel."""
+        a = pre.app
+        p = a.engine.pipeline
+        try:
+            end = now + D.timedelta(days=EVENT_CAP_D)
+            a.clock.set(end)
+            a.engine.ingest(end)
+            work = []
+            for conv in [r['conv_id'] for r in a.db.all('SELECT DISTINCT conv_id FROM messages WHERE handled=0')]:
+                batch = []
+                for m in a.db.all('SELECT * FROM messages WHERE conv_id=? AND handled=0 ORDER BY ts, id', (conv,)):
+                    if batch and (m['is_chris'] or (parse(m['ts']) - parse(batch[-1]['ts'])).total_seconds() > BATCH_S):
+                        work.append((batch[-1]['ts'], conv, batch)); batch = []
+                    if not m['is_chris']:
+                        batch.append(m)
+                if batch and (end - parse(batch[-1]['ts'])).total_seconds() >= BATCH_S:
+                    work.append((batch[-1]['ts'], conv, batch))
+            work.sort(key=lambda w: (w[0], w[1]))
+            slots, n = threading.BoundedSemaphore(PARALLEL), 0
+            with ThreadPoolExecutor(max_workers=PARALLEL) as ex:
+                for at, conv, b in work:
+                    if stop():
+                        break
+                    if not eligible(a.db, b, p._cands(conv, at)):
+                        continue
+                    close = parse(at) + D.timedelta(seconds=BATCH_S)
+                    a.db.x("UPDATE messages SET text='', purged=1 WHERE purged=0 AND ts<?",
+                           (iso(close - D.timedelta(days=PURGE_D)),))
+                    user = frame_input(a.db, b[-FRAME_MAX:])
+                    slots.acquire()
+                    if stop():
+                        slots.release()
+                        break
+                    f = ex.submit(p._frame, b, None, user)
+                    f.add_done_callback(lambda _f: slots.release())
+                    n += 1
+            return n
+        except Exception:   # noqa: BLE001 - the prefetcher only saves time; the step does the work either way
+            traceback.print_exc()
+            return 0
 
     # ---- state ------------------------------------------------------------------------------------------------------
     @property

@@ -177,9 +177,10 @@ class Pipeline:
         self.jit = jit
 
     # ---- framing -----------------------------------------------------------------------------------------------------
-    def _frame(self, msgs, existing=None) -> dict:
-        """Write the card, have a second model read it without the messages, and revise once on what it couldn't follow."""
-        user = frame_input(self.db, msgs[-FRAME_MAX:], existing)
+    def _frame(self, msgs, existing=None, user: str | None = None) -> dict:
+        """Write the card, have a second model read it without the messages, and revise once on what it couldn't follow.
+        `user`: the frame input, when the caller built it already (the simulation's look-ahead)."""
+        user = user or frame_input(self.db, msgs[-FRAME_MAX:], existing)
         out = self.llm.call(C.FRAME_SYSTEM, user, C.FRAME_SCHEMA, model=self.frame_model)
         card = out.get('card') if out.get('is_ask') else None
         if not card or self.review_model == 'off':

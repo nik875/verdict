@@ -100,3 +100,33 @@ def test_a_newer_state_cancels_a_running_lookahead():
                 break
             time.sleep(0.05)
         assert ctl.ahead['state'] == 'ready'
+
+
+def test_lookahead_frames_upcoming_batches_in_parallel():
+    class Overlap(Counting):
+        def __init__(self):
+            super().__init__(delay=0.05)
+            self.now = self.peak = 0
+
+        def call(self, *a, **k):
+            with self.lock:
+                self.now += 1
+                self.peak = max(self.peak, self.now)
+            try:
+                return super().call(*a, **k)
+            finally:
+                with self.lock:
+                    self.now -= 1
+    inner = Overlap()
+    app = SimApp(START, llm=CachedLLM(inner), jit=3)
+    with TestClient(create_app(app, ticker=False)) as client:
+        client.post('/api/sim/install', json={'day': local(START).date().isoformat()})
+        sim, ctl = client.app.state.sim(), client.app.state.ctl()
+        inner.peak = 0
+        with sim.engine.lock:
+            ctl.lookahead(background=False)
+        assert ctl.ahead['state'] == 'ready'
+        assert inner.peak > 1
+        calls = inner.n
+        client.post('/api/sim/next-event')
+        assert inner.n == calls
