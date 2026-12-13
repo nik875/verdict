@@ -88,8 +88,9 @@ a.conn:active { opacity: .8; }
 /* Tutorial (app.js runTutorial): the sample card, a coach line under it, and Skip in the top bar. */
 .app.in-tutorial .count, .app.in-tutorial .avatar { visibility: hidden; }
 .app.in-tutorial .deck-slot, .app.in-tutorial .slot:not(.tut), .app.in-tutorial .end { visibility: hidden; }   /* the real queue stays out of sight */
+/* above the intro/outro screens (z 50) and the cards, so Skip works at every step; only Skip takes touches */
 .tut-bar {
-  position: absolute; inset: 0 14px; display: flex; align-items: center; justify-content: center;
+  position: absolute; inset: 0 14px; z-index: 60; pointer-events: none; display: flex; align-items: center; justify-content: center;
   gap: 8px; font: 500 13px/1 var(--sans); color: #b5ad9d; letter-spacing: .02em;
 }
 /* "Tutorial" is unmistakable: one amber tag on the sample card's top edge */
@@ -100,7 +101,7 @@ a.conn:active { opacity: .8; }
   box-shadow: 0 4px 12px -4px rgba(0,0,0,.5);
 }
 .tut-skip {
-  position: absolute; right: 0; padding: 7px 12px; border-radius: 999px; border: 1px solid #2c3038; background: none;
+  position: absolute; right: 0; padding: 9px 14px; pointer-events: auto; touch-action: manipulation; border-radius: 999px; border: 1px solid #2c3038; background: none;
   color: #b5ad9d; font: 500 13px/1 var(--sans); cursor: pointer;
 }
 .slot.tut .face * { pointer-events: none; }   /* the sample card only swipes: its buttons do nothing */
