@@ -9,9 +9,11 @@ Chris gets **a link and credentials** for an account we created. The app guides 
 
 1. **Sign in.** Username and password for the pre-made account.
 2. **Welcome.**
-   - Title: "Welcome to Verdict". No further text.
-   - Connect buttons: **Google**, **Slack: EquiStamp**, **Slack: MAIP**. Each opens the official approval screen and
-     returns here, and the button then shows ✓.
+   - Title: "Welcome to Verdict".
+   - One line below it: "Connect your Equistamp, MAIP, and Gmail workspaces".
+   - **Connect Google:** opens Google's approval screen and returns here, then shows ✓.
+   - **Connect Slack:** opens Slack's approval screen. Once a workspace is connected, the button changes to **Connect
+     another workspace**, and the connected workspaces are listed with ✓.
    - **Continue** at the bottom.
 3. **Add to Home Screen.** A single screen of instructions for adding the app from Safari, plus **Continue**.
 4. **Notifications.** Shown when the app is opened from the Home Screen, or after Continue. One button triggers the
@@ -31,5 +33,6 @@ Chris gets **a link and credentials** for an account we created. The app guides 
   resumes at the right screen.
 - **Approvals are tied to his account on the server**, not to a browser cookie. A Google or Slack approval completes
   correctly whichever browser finished it, and the welcome screen polls to show the ✓.
-- **Slack:** pass `team=<team_id>` so each button preselects its workspace. **Google:** pass
+- **Slack:** he picks the workspace with the switcher on Slack's approval screen. On "Connect another workspace", pass
+  `team=<team_id>` for whichever of EquiStamp or MAIP isn't connected yet, so it's preselected. **Google:** pass
   `login_hint=chris@equistamp.com`.
