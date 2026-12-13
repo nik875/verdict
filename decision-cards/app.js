@@ -237,8 +237,9 @@ function setBack(c, side) {
 /* =========================================================
    Drag / swipe (pointer events: touch, pen and mouse)
    ========================================================= */
-const FLIP_DRIFT = 26; // px the card drifts toward the swipe mid-flip
-const FLIP_TILT = 2.5;  // and its tilt, in degrees
+const FLIP_DRIFT = 60; // px a turning card travels toward the swipe, at most
+const FLIP_FOLLOW = .4; // and how far it follows the finger meanwhile, as a share of the drag
+const FLIP_TILT = 5;    // its tilt at full drift, in degrees
 const FLIP_PX = 80;    // past ~90° of turn commits a flip
 const TURN_PX = 160;   // drag distance for a full 180° turn
 const THROW_PX = 95;   // commit distance for a throw
@@ -339,7 +340,8 @@ function track(c, dx, dy) {
     const base = sideRy(c.side, c);
     // a flip turns the card and drifts it a little the way it's swiped, so the direction reads
     const k = clamp(Math.abs(dx) / TURN_PX, 0, 1);
-    setWrap(c, Math.sign(dx) * FLIP_DRIFT * Math.sin(k * Math.PI), 0, Math.sign(dx) * FLIP_TILT * Math.sin(k * Math.PI));
+    const x = Math.sign(dx) * Math.min(Math.abs(dx) * FLIP_FOLLOW, FLIP_DRIFT);
+    setWrap(c, x, 0, (x / FLIP_DRIFT) * FLIP_TILT, 1 - .03 * Math.abs(x) / FLIP_DRIFT);
     setCard(c, base + Math.sign(dx) * k * 180);
     stamp(c, 0);
   }
@@ -376,12 +378,11 @@ async function flip(c, to) {
   if (to !== 'front') setBack(c, to);
   const ry = sideRy(to);
   buzz(8);
-  // swiped flips (to an option, or back to the front) drift toward the swipe on the way over, then settle
+  // a turn travels the way it was swiped (dragged, it carries on from where the finger left it), then settles
   const from = sideRy(c.side, c), dir = to === 'remind' || c.side === 'remind' ? 0 : Math.sign(ry - from);
   if (dir && !REDUCED) {
-    const mid = from + (ry - from) / 2;
-    await animate(c, { ry: mid, wrap: [dir * FLIP_DRIFT, 0, dir * FLIP_TILT, 1], ms: 260, ease: 'inOut', lift: true });
-    await animate(c, { ry, ms: 380, ease: 'out' });
+    await animate(c, { ry, wrap: [dir * FLIP_DRIFT, 0, dir * FLIP_TILT, .97], ms: 340, ease: 'out', lift: true });
+    await animate(c, { wrap: [0, 0, 0, 1], ms: 380, ease: 'spring' });
   } else {
     await animate(c, { ry, ms: 600, lift: true });
   }
