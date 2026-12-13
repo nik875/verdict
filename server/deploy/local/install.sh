@@ -38,7 +38,8 @@ esac
 VH=${VERDICT_HOME:-$VH_DEFAULT}
 PORT=${PORT:-8765}
 ENV="$VH/verdict.env"
-setting() { [ -f "$ENV" ] && grep "^$1=" "$ENV" | tail -1 | cut -d= -f2- || true; }
+setting() { [ -f "$ENV" ] && (set -a; . "$ENV" 2>/dev/null; eval "printf '%s' \"\${$1-}\"") || true; }
+q() { printf "'%s'" "${1//\'/\'\\\'\'}"; }   # a value quoted for verdict.env (sourced by sh: macOS paths have spaces)
 LLM=${LLM:-$(setting LLM)}   # an update keeps the install's choices
 say() { printf '\033[1m==> %s\033[0m\n' "$*"; }
 
@@ -110,11 +111,11 @@ if [ ! -f "$ENV" ]; then
 # Verdict's settings. Change them with \`verdict set KEY=value\` (it restarts the server). Never share this file.
 PUBLIC_URL=
 PORT=$PORT
-AUTH_USERS_FILE=$VH/users.htpasswd
+AUTH_USERS_FILE=$(q "$VH/users.htpasswd")
 SESSION_SECRET=$("$PY" -c 'import secrets; print(secrets.token_urlsafe(32))')
 TOKEN_KEY=$("$PY" -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')
-VERDICT_DATA=$VH/data
-HACKATHON_PRIVATE=$VH/private
+VERDICT_DATA=$(q "$VH/data")
+HACKATHON_PRIVATE=$(q "$VH/private")
 GOOGLE=off
 SLACK_SEND=bot
 LLM=claude
@@ -124,12 +125,20 @@ EOF
   )
 fi
 touch "$VH/users.htpasswd"; chmod 600 "$VH/users.htpasswd" "$ENV"
+# installs before values were quoted: quote any bare value (a path with a space broke the server)
+tmp=$(mktemp "$VH/.env.XXXXXX")
+while IFS= read -r line || [ -n "$line" ]; do
+  if [[ "$line" =~ ^([A-Z_][A-Z0-9_]*)=(.+)$ && "${BASH_REMATCH[2]}" != [\"\']* ]]; then
+    printf '%s=%s\n' "${BASH_REMATCH[1]}" "$(q "${BASH_REMATCH[2]}")"
+  else printf '%s\n' "$line"; fi
+done < "$ENV" > "$tmp"
+chmod 600 "$tmp"; mv "$tmp" "$ENV"
 
 setkey() {   # setkey KEY VALUE: replace or append one line of verdict.env
   local k=$1 v=$2 tmp
   tmp=$(mktemp "$VH/.env.XXXXXX")
   grep -v "^$k=" "$ENV" > "$tmp" || true
-  printf '%s=%s\n' "$k" "$v" >> "$tmp"
+  printf '%s=%s\n' "$k" "$(q "$v")" >> "$tmp"
   chmod 600 "$tmp"; mv "$tmp" "$ENV"
 }
 for k in PUBLIC_URL TUNNEL_TOKEN TUNNEL LLM SLACK_CLIENT_ID SLACK_CLIENT_SECRET SLACK_SIGNING_SECRET SLACK_TEAMS \
@@ -227,6 +236,6 @@ cat <<EOF
 Next:
   - The \`verdict\` command is $VH/bin/verdict (status, logs, set, check, add-user, update, uninstall).
 EOF
-[ -z "$CLAUDE" ] || grep -q '^LLM=stub' "$ENV" || echo "  - Sign Claude Code in once, if it isn't: run \`claude\` and follow /login."
-grep -q '^TUNNEL_TOKEN=.' "$ENV" || grep -q '^TUNNEL=quick' "$ENV" || \
+[ -z "$CLAUDE" ] || [ "$(setting LLM)" = stub ] || echo "  - Sign Claude Code in once, if it isn't: run \`claude\` and follow /login."
+[ -n "$(setting TUNNEL_TOKEN)" ] || [ "$(setting TUNNEL)" = quick ] || [ -f "$VH/cloudflared.yml" ] || \
   echo "  - Put it online: \`verdict set TUNNEL_TOKEN=… PUBLIC_URL=https://…\` (from server/deploy/local/tunnel.sh)."

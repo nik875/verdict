@@ -14,7 +14,8 @@ set -euo pipefail
 VH="$(cd "$(dirname "$0")/.." && pwd)"
 ENV="$VH/verdict.env"
 OS=$(uname -s)
-get() { grep "^$1=" "$ENV" | tail -1 | cut -d= -f2-; }
+get() { (set -a; . "$ENV" 2>/dev/null; eval "printf '%s' \"\${$1-}\""); }
+q() { printf "'%s'" "${1//\'/\'\\\'\'}"; }   # a value quoted for verdict.env (macOS paths have spaces)
 PORT=$(get PORT); PORT=${PORT:-8765}
 
 svc() {   # svc restart|stop|state NAME
@@ -63,7 +64,7 @@ case $cmd in
     for kv in "$@"; do
       k=${kv%%=*}; [[ "$kv" == *=* && "$k" =~ ^[A-Z_][A-Z0-9_]*$ ]] || { echo "not KEY=value: $kv" >&2; exit 2; }
       tmp=$(mktemp "$VH/.env.XXXXXX"); grep -v "^$k=" "$ENV" > "$tmp" || true
-      printf '%s\n' "$kv" >> "$tmp"; chmod 600 "$tmp"; mv "$tmp" "$ENV"
+      printf '%s=%s\n' "$k" "$(q "${kv#*=}")" >> "$tmp"; chmod 600 "$tmp"; mv "$tmp" "$ENV"
       case $k in TUNNEL*|PORT) tunnel=1 ;; esac
     done
     svc restart server; [ $tunnel = 1 ] && svc restart tunnel
