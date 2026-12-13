@@ -116,7 +116,8 @@ def run(env=os.environ, http: httpx.Client | None = None, out=print, claude_call
     from ..signup import enabled as signup_enabled
     on, why = signup_enabled(env)
     if on:
-        line('ok', 'sign-up', f"on: mail via {env['SMTP_HOST']}"
+        line('ok', 'sign-up', f"on: approved by {env['SIGNUP_ADMINS']} (requests to {env['SIGNUP_NOTIFY']}), "
+             f"mail via {env['SMTP_HOST']}"
              + (f", only {env['SIGNUP_ALLOW']}" if env.get('SIGNUP_ALLOW') else ', open to any address'))
     else:
         line('ok' if why == 'off' else 'FAIL', 'sign-up', why)

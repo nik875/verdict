@@ -40,8 +40,10 @@ export AUTH_USERS_FILE=$PWD/users.htpasswd SESSION_SECRET=$(openssl rand -base64
 ```
 
 Live mode, sign-up (hosted server only; `app/signup.py`): with `SIGNUP=on`, `PUBLIC_URL` and `SMTP_HOST`,
-`SMTP_USER`, `SMTP_PASSWORD` (optional `SMTP_PORT`, default 587, `SMTP_FROM`, `SIGNUP_ALLOW`), the sign-in page offers
-"Create an account" and "Forgot password?". Both email a one-time link; it shows a random password once and activates
+`SMTP_USER`, `SMTP_PASSWORD`, `SIGNUP_NOTIFY`, `SIGNUP_ADMINS` (optional `SMTP_PORT`, default 587, `SMTP_FROM`,
+`SIGNUP_ALLOW`), the sign-in page offers "Create an account" and "Forgot password?". A sign-up emails `SIGNUP_NOTIFY` an
+Approve link that only a signed-in `SIGNUP_ADMINS` account can use; nothing is created until then. Approval and
+"Forgot password" email a one-time link; it shows a random password once and activates
 the account (or replaces its password). Accounts are added to `AUTH_USERS_FILE`, named by their email address. The
 self-hosted install never sets `SIGNUP`, so its only account is the one `install.sh` makes.
 

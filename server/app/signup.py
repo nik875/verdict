@@ -1,6 +1,10 @@
 """Email sign-up and "Forgot password", for the hosted server only.
 
-Nobody picks a password. Signing up or asking for a reset emails a one-time link. Opening it shows a "Show my
+Every new account needs an admin's approval. Signing up emails the admin (`SIGNUP_NOTIFY`) a one-time "Approve" link;
+it works only for a signed-in admin (`SIGNUP_ADMINS`). Approving emails the person their activation link. Until then
+nothing exists: no account, no data folder, nothing that uses the server's resources. To decline, ignore the email.
+
+Nobody picks a password. Approval, or asking for a reset, emails a one-time link. Opening it shows a "Show my
 password" button. Pressing that activates the account, or replaces its password, with a new random one, shown once in
 a text field. The password is never stored in plain text or sent by email.
 
@@ -16,7 +20,7 @@ Standard parts only:
 The link opens a page with a button instead of acting on the GET itself, because mail scanners (Outlook Safe Links,
 Gmail's) open links before the person does: a GET that used the link up would show the password to the scanner.
 
-Responses never say whether an address has an account: sign-up and "Forgot password" both answer "Check your email".
+Responses never say whether an address has an account: sign-up and "Forgot password" give the same answers.
 Sign-up for an address that already has an account emails a password link instead of an activation link.
 
 Environment (all required for sign-up to exist; without them the routes are not added and the login page doesn't
@@ -24,6 +28,8 @@ offer them):
 - `SIGNUP=on`
 - `PUBLIC_URL`: the site's origin, for the link
 - `SMTP_HOST`, `SMTP_PORT` (default 587), `SMTP_USER`, `SMTP_PASSWORD`; `SMTP_FROM` (default `SMTP_USER`)
+- `SIGNUP_NOTIFY`: the admin's email address, where sign-up requests go
+- `SIGNUP_ADMINS`: comma-separated sign-in names allowed to approve (they must be signed in to press Approve)
 - `SIGNUP_ALLOW` (optional): comma-separated addresses or `@domain`s allowed to sign up. Empty: anyone.
 """
 from __future__ import annotations
@@ -41,7 +47,7 @@ from email.message import EmailMessage
 from email.utils import formataddr, make_msgid
 from pathlib import Path
 
-from fastapi import FastAPI, Form
+from fastapi import FastAPI, Form, Request
 from fastapi.responses import HTMLResponse
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 
@@ -49,7 +55,7 @@ from .auth import AUTH_CSS, new_password
 
 PATHS = {'/signup', '/forgot', '/account/link'}
 PAGE_HTML = Path(__file__).with_name('account.html')
-MAX_AGE = {'activate': 24 * 3600, 'reset': 3600}
+MAX_AGE = {'activate': 24 * 3600, 'reset': 3600, 'approve': 7 * 24 * 3600}
 COOLDOWN_S = 60          # one email per address per minute
 HOURLY_CAP = 200         # all addresses together, to protect the sending account
 
@@ -57,7 +63,8 @@ HOURLY_CAP = 200         # all addresses together, to protect the sending accoun
 def enabled(env=os.environ) -> tuple[bool, str]:
     if (env.get('SIGNUP') or '').lower() not in ('1', 'on', 'true', 'yes'):
         return False, 'off'
-    missing = [k for k in ('PUBLIC_URL', 'SMTP_HOST', 'SMTP_USER', 'SMTP_PASSWORD') if not env.get(k)]
+    missing = [k for k in ('PUBLIC_URL', 'SMTP_HOST', 'SMTP_USER', 'SMTP_PASSWORD', 'SIGNUP_NOTIFY', 'SIGNUP_ADMINS')
+               if not (env.get(k) or '').strip()]
     if missing:
         return False, f'SIGNUP=on but {", ".join(missing)} not set'
     return True, 'on'
@@ -157,8 +164,9 @@ def email_form(action: str, heading: str, note: str, button: str, error: str = '
 def sent_page(addr: str) -> HTMLResponse:
     return page('Check your email', f'''<div class="stack">
   <h1>Check your email</h1>
-  <p class="note">If <b>{html.escape(addr)}</b> can use Verdict, a link is on its way to it. Open it on this device to
-  get your password. Nothing there? Check spam, or try again in a minute.</p>
+  <p class="note">If <b>{html.escape(addr)}</b> already has an account, a link to a new password is on its way to it.
+  If it's new, your request has gone to the admin, and you'll get a link once it's approved. Open the link on this
+  device to get your password.</p>
   <p class="links"><a href="/login">Back to sign in</a></p>
 </div>''')
 
@@ -182,13 +190,26 @@ def install(api: FastAPI, users, secret: str, env=os.environ, mailer: Mailer | N
     signer = URLSafeTimedSerializer(secret, salt='verdict-account-link')
     base = env['PUBLIC_URL'].rstrip('/')
     allow = env.get('SIGNUP_ALLOW') or ''
+    notify = env['SIGNUP_NOTIFY'].strip()
+    admins = {a.strip() for a in env['SIGNUP_ADMINS'].split(',') if a.strip()}
     throttle = Throttle()
 
+    def token(addr: str, kind: str) -> str:
+        return signer.dumps({'e': addr, 'h': users.fingerprint(addr), 'k': kind})
+
     def link(addr: str, kind: str) -> str:
-        return f"{base}/account/link?t={signer.dumps({'e': addr, 'h': users.fingerprint(addr), 'k': kind})}"
+        return f"{base}/account/link?t={token(addr, kind)}"
+
+    def ask_admin(addr: str):
+        if not throttle.allow('approve:' + addr):
+            return
+        mailer.send_later(notify, f'Verdict sign-up request: {addr}',
+                          f"{addr} asked for a Verdict account.\n\nTo approve, sign in as an admin and open:\n\n"
+                          f"{base}/account/approve?t={token(addr, 'approve')}\n\nThe link works for 7 days. "
+                          f"Approving emails {addr} a link to their password. To decline, ignore this email.\n")
 
     def mail(addr: str, kind: str):
-        if not throttle.allow(addr):
+        if not throttle.allow(f'{kind}:{addr}'):
             return
         if kind == 'activate':
             subject = 'Activate your Verdict account'
@@ -202,11 +223,13 @@ def install(api: FastAPI, users, secret: str, env=os.environ, mailer: Mailer | N
                                          f"only, so have a password manager ready.\n\nIf you didn't ask for this, "
                                          f"ignore this email; nothing changes.\n")
 
-    def read(token: str) -> dict | None:
-        """The link's contents if it is genuine, unexpired and unused."""
+    def read(t: str, kinds: tuple[str, ...]) -> dict | None:
+        """The link's contents if it is genuine, of one of `kinds`, unexpired and unused."""
         try:
-            data = signer.loads(token, max_age=max(MAX_AGE.values()))
-            signer.loads(token, max_age=MAX_AGE.get(data.get('k'), 0))
+            data = signer.loads(t, max_age=max(MAX_AGE.values()))
+            if data.get('k') not in kinds:
+                return None
+            signer.loads(t, max_age=MAX_AGE[data['k']])
         except (BadSignature, SignatureExpired):
             return None
         if users.fingerprint(data.get('e', '')) != data.get('h'):
@@ -216,18 +239,22 @@ def install(api: FastAPI, users, secret: str, env=os.environ, mailer: Mailer | N
     @api.get('/signup')
     def signup_page():
         return email_form('/signup', 'Create an account',
-                          "We'll email you a link. It shows your password, which Verdict makes for you.", 'Send link')
+                          "Once the admin approves it, we'll email you a link. It shows your password, which Verdict "
+                          "makes for you.", 'Ask for an account')
 
     @api.post('/signup')
     def signup(email: str = Form('')):
         addr = check_address(email)
         if not addr:
-            return email_form('/signup', 'Create an account', "We'll email you a link. It shows your password, which "
-                              "Verdict makes for you.", 'Send link', "That isn't an email address.", email, 400)
+            return email_form('/signup', 'Create an account', '', 'Ask for an account',
+                              "That isn't an email address.", email, 400)
         if not allowed(addr, allow):
-            return email_form('/signup', 'Create an account', "We'll email you a link. It shows your password, which "
-                              "Verdict makes for you.", 'Send link', "Sign-up isn't open to that address.", email, 403)
-        mail(addr, 'reset' if addr in users else 'activate')
+            return email_form('/signup', 'Create an account', '', 'Ask for an account',
+                              "Sign-up isn't open to that address.", email, 403)
+        if addr in users:
+            mail(addr, 'reset')
+        else:
+            ask_admin(addr)
         return sent_page(addr)
 
     @api.get('/forgot')
@@ -246,7 +273,7 @@ def install(api: FastAPI, users, secret: str, env=os.environ, mailer: Mailer | N
 
     @api.get('/account/link')
     def link_page(t: str = ''):
-        data = read(t)
+        data = read(t, ('activate', 'reset'))
         if not data:
             return dead_link()
         new = data['k'] == 'activate'
@@ -261,7 +288,7 @@ def install(api: FastAPI, users, secret: str, env=os.environ, mailer: Mailer | N
 
     @api.post('/account/link')
     def use_link(t: str = Form('')):
-        data = read(t)
+        data = read(t, ('activate', 'reset'))
         if not data:
             return dead_link()
         addr, pw = data['e'], new_password()
@@ -293,6 +320,46 @@ def install(api: FastAPI, users, secret: str, env=os.environ, mailer: Mailer | N
   }});
 </script>''')
 
-    print(f"signup: on (mail from {mailer.sender} via {mailer.host}:{mailer.port}"
+    def not_admin(request: Request):
+        who = request.session.get('user')
+        if who in admins and who in users:
+            return None
+        return page('Admins only', f'''<div class="stack">
+  <h1>Admins only</h1>
+  <p class="note">Only an admin can approve sign-ups. You're signed in as {html.escape(who or '')}.</p>
+  <form method="post" action="/logout"><button type="submit">Sign in as someone else</button></form>
+</div>''', 403)
+
+    @api.get('/account/approve')
+    def approve_page(request: Request, t: str = ''):
+        if (r := not_admin(request)):
+            return r
+        data = read(t, ('approve',))
+        if not data:
+            return page('Already handled', '''<div class="stack"><h1>Nothing to approve</h1>
+  <p class="note">This request has expired, or that address already has an account.</p></div>''', 410)
+        return page('Approve sign-up', f'''<form method="post" action="/account/approve">
+  <h1>Approve sign-up</h1>
+  <p class="note"><b>{html.escape(data['e'])}</b> asked for a Verdict account. Approving emails them a link to their
+  password. Their account will use this server's Claude, Slack and Google connections.</p>
+  <input type="hidden" name="t" value="{html.escape(t, quote=True)}">
+  <button type="submit">Approve</button>
+</form>''')
+
+    @api.post('/account/approve')
+    def approve(request: Request, t: str = Form('')):
+        if (r := not_admin(request)):
+            return r
+        data = read(t, ('approve',))
+        if not data:
+            return page('Already handled', '''<div class="stack"><h1>Nothing to approve</h1>
+  <p class="note">This request has expired, or that address already has an account.</p></div>''', 410)
+        mail(data['e'], 'activate')
+        print(f"signup: {request.session.get('user')} approved {data['e']}", file=sys.stderr, flush=True)
+        return page('Approved', f'''<div class="stack"><h1>Approved</h1>
+  <p class="note">{html.escape(data['e'])} has been emailed a link to activate their account.</p>
+  <p class="links"><a href="/">Back to Verdict</a></p></div>''')
+
+    print(f"signup: on, approved by {', '.join(sorted(admins))} (requests to {notify}; mail from {mailer.sender} via {mailer.host}:{mailer.port}"
           f"{', only ' + allow if allow else ''})", file=sys.stderr, flush=True)
     return True

@@ -12,7 +12,7 @@ from app.live.tenants import NAME_OK
 
 pytestmark = pytest.mark.no_data
 ENV = {'SIGNUP': 'on', 'PUBLIC_URL': 'https://verdict.test', 'SMTP_HOST': 'smtp.test', 'SMTP_USER': 'noreply@test',
-       'SMTP_PASSWORD': 'x'}
+       'SMTP_PASSWORD': 'x', 'SIGNUP_NOTIFY': 'admin@test', 'SIGNUP_ADMINS': 'chris'}
 REAL_INSTALL = signup.install
 
 
@@ -25,7 +25,22 @@ class Outbox(signup.Mailer):
         self.sent.append((to, subject, body))
 
     def link(self, i=-1):
-        return re.search(r'https://verdict\.test(/account/link\?t=\S+)', self.sent[i][2]).group(1)
+        return re.search(r'https://verdict\.test(/account/(?:link|approve)\?t=\S+)', self.sent[i][2]).group(1)
+
+
+def approve(c, box):
+    """The admin (chris) opens the request email's link, signs in, presses Approve, and signs out."""
+    to, subject, _ = box.sent[-1]
+    assert to == 'admin@test' and 'sign-up request' in subject
+    path = box.link()
+    r = c.get(path)
+    assert r.status_code == 303 and r.headers['location'].startswith('/login?next=')   # sign in first
+    c.post('/login', data={'username': 'chris', 'password': 'chris-pw'})
+    assert 'Approve' in c.get(path).text
+    r = c.post('/account/approve', data={'t': path.split('t=', 1)[1]})
+    assert r.status_code == 200 and 'Approved' in r.text
+    c.post('/logout')
+    return path
 
 
 @pytest.fixture
@@ -69,7 +84,9 @@ def test_sign_up_activate_and_sign_in(site):
     assert 'Create an account' in c.get('/login').text
     r = c.post('/signup', data={'email': '  Ada@Example.COM '})
     assert r.status_code == 200 and 'Check your email' in r.text
-    to, subject, _ = box.sent[0]
+    assert len(box.sent) == 1 and 'ada@example.com' in box.sent[0][1]   # only the admin hears of it
+    approve(c, box)
+    to, subject, _ = box.sent[-1]
     assert to == 'ada@example.com' and 'Activate' in subject
     assert 'ada@example.com' not in f.read_text()        # nothing until the link is used
 
@@ -93,6 +110,7 @@ def test_forgot_password_replaces_it(site, monkeypatch):
     monkeypatch.setattr(signup, 'COOLDOWN_S', 0)
     c, box, _ = site()
     c.post('/signup', data={'email': 'ada@example.com'})
+    approve(c, box)
     _, old = reveal(c, box.link())
     assert c.post('/forgot', data={'email': 'ada@example.com'}).status_code == 200
     assert 'new Verdict password' in box.sent[-1][1]
@@ -105,6 +123,7 @@ def test_forgot_password_replaces_it(site, monkeypatch):
 def test_older_link_dies_when_a_newer_one_is_used(site, monkeypatch):
     c, box, _ = site()
     c.post('/signup', data={'email': 'ada@example.com'})
+    approve(c, box)
     reveal(c, box.link())
     monkeypatch.setattr(signup, 'COOLDOWN_S', 0)
     c.post('/forgot', data={'email': 'ada@example.com'})
@@ -132,6 +151,7 @@ def test_bad_forged_and_expired_links(site, monkeypatch):
     assert c.post('/account/link', data={'t': forged}).status_code == 410
     c.post('/forgot', data={'email': 'chris'})           # not an address
     c.post('/signup', data={'email': 'ada@example.com'})
+    approve(c, box)
     path = box.link()
     real = time.time
     monkeypatch.setattr(time, 'time', lambda: real() + 25 * 3600)
@@ -152,7 +172,7 @@ def test_invalid_address_and_allowlist(site):
     assert c.post('/signup', data={'email': 'a@evil.com'}).status_code == 403
     assert c.post('/signup', data={'email': 'a@kalidasu.com'}).status_code == 200
     assert c.post('/signup', data={'email': 'friend@gmail.com'}).status_code == 200
-    assert [s[0] for s in box.sent] == ['a@kalidasu.com', 'friend@gmail.com']
+    assert ['a@kalidasu.com' in box.sent[0][1], 'friend@gmail.com' in box.sent[1][1]] == [True, True]
 
 
 def test_one_email_per_address_per_minute(site):
@@ -181,3 +201,30 @@ def test_set_password_is_compare_and_set(tmp_path):
 
 def test_email_accounts_get_their_own_folder():
     assert NAME_OK.match('ada.lovelace+verdict@example.co.uk') and not NAME_OK.match('../x') and not NAME_OK.match('.x')
+
+
+def test_approval_needs_a_signed_in_admin(site):
+    users = ''.join(f"{u}:{auth.bcrypt.hashpw(p.encode(), auth.bcrypt.gensalt(4)).decode()}\n"
+                    for u, p in (('chris', 'chris-pw'), ('builder', 'builder-pw')))
+    c, box, f = site(users=users)
+    c.post('/signup', data={'email': 'ada@example.com'})
+    path = box.link()
+    t = path.split('t=', 1)[1]
+    assert c.post('/account/approve', data={'t': t}).status_code == 303            # signed out: to sign-in
+    c.post('/login', data={'username': 'builder', 'password': 'builder-pw'})       # an account, not an admin
+    assert c.get(path).status_code == 403
+    assert c.post('/account/approve', data={'t': t}).status_code == 403
+    assert len(box.sent) == 1 and 'ada@example.com' not in f.read_text()
+
+
+def test_approve_token_cannot_activate_directly(site):
+    c, box, f = site()
+    c.post('/signup', data={'email': 'ada@example.com'})
+    t = box.link().split('t=', 1)[1]
+    assert c.post('/account/link', data={'t': t}).status_code == 410
+    assert 'ada@example.com' not in f.read_text()
+
+
+def test_off_without_an_approver(site):
+    c, _, _ = site(env={k: v for k, v in ENV.items() if k != 'SIGNUP_ADMINS'})
+    assert c.get('/signup').status_code == 303
