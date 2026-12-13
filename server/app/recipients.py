@@ -5,9 +5,10 @@ Resolution order for `slack`:
   1. the card's own conversation (its title, or the asker in a DM);
   2. a channel name in any connected workspace;
   3. a person, by full name or a unique first name, in the card's workspace first, then the others (sent as a DM).
-For `email`: the asker or the thread's sender means a reply in the thread; another address must be a known
-correspondent, and a name must match exactly one correspondent's name (full, or a unique first name). A name with no
-address on file that is a Slack person goes to them as a Slack DM instead. `calendar` is Chris's own calendar. Every other network (Beeper) isn't connected yet.
+For `email`: the asker or the thread's sender means a reply in the thread. Anyone else who is on Slack (by name, or by
+the name their address uses in email) is a colleague and gets a Slack DM instead: internal hand-offs never go by email.
+Otherwise an address must be a known correspondent, and a name must match exactly one correspondent's name (full, or a
+unique first name). `calendar` is Chris's own calendar. Every other network (Beeper) isn't connected yet.
 """
 from __future__ import annotations
 
@@ -98,20 +99,22 @@ def resolve(db, conn, ctx: dict, action: dict) -> dict:
             return dict(out, who=ctx['asker'], target={
                 'type': 'email', 'to': email_addr(sender), 'subject': subj if subj.lower().startswith('re:') else f'Re: {subj}',
                 'thread_id': ctx['ref'].get('thread_id'), 'in_reply_to': ctx['ref'].get('message_id')})
+    # anyone on Slack is a colleague: internal hand-offs always go to them as a Slack DM, never by email
     addr = email_addr(to)
+    names = [to] if '@' not in addr else [r['sender'] for r in db.all(
+        "SELECT DISTINCT sender FROM messages WHERE source='email' AND lower(sender_id) LIKE ?", (f'%{addr}%',))]
+    for nm in names:
+        p = _slack_person(conn, ctx['account'], nm)
+        if p:
+            acc, (uid, name) = p
+            return dict(out, verb='slack', who=name, target={'type': 'slack', 'account': acc, 'user': uid})
     if '@' in addr:
-        known = db.one("SELECT 1 FROM messages WHERE source='email' AND lower(sender_id) LIKE ?", (f'%{addr}%',))
-        if known:
+        if names:
             return dict(out, who=addr, target={'type': 'email', 'to': addr, 'subject': ctx.get('conv_title') or ''})
     else:
         hit = _email_person(db, to)
         if hit:
             return dict(out, who=hit[0], target={'type': 'email', 'to': hit[1], 'subject': ctx.get('conv_title') or ''})
-        # a colleague named in an email card: no address on file, but they're on Slack, so DM them there
-        p = _slack_person(conn, ctx['account'], to)
-        if p:
-            acc, (uid, name) = p
-            return dict(out, verb='slack', who=name, target={'type': 'slack', 'account': acc, 'user': uid})
     return dict(out, blocked=f"Can't email {to}: not a known correspondent")
 
 
