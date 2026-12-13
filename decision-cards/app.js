@@ -939,7 +939,7 @@ function finish() {
         <path class="dm-check" d="M40 61.5 54 75 81 46"/>
       </svg>
     </div>
-    <h2 class="end-title">${rs.length ? 'You’re done for now' : 'Nothing waiting on you'}</h2>
+    <h2 class="end-title">${rs.length ? 'You’re done for now' : 'Looks like you’re caught up!'}</h2>
     ${rs.length ? `<div class="end-stats">
       <div class="stat"><b>${decided.length}</b><span>decided</span></div>
       <div class="stat"><b>${msgs}</b><span>messages sent</span></div>
@@ -1277,7 +1277,8 @@ async function start() {
   } finally { starting = false; }
 }
 document.addEventListener('gesturestart', e => e.preventDefault());
-/* ---------- Simulation clock (desktop stage note only) ---------- */
+/* ---------- Simulation clock (dev mode's desktop stage note only) ---------- */
+const DEV = document.documentElement.dataset.mode === 'dev';
 async function showSim() {
   try { const r = await api('/api/sim'); $('#simNow').textContent = r.sim ? new Date(r.now).toLocaleString('en-US', { timeZone: 'America/Chicago', weekday: 'short', hour: 'numeric', minute: '2-digit' }) + (r.paused ? ' · paused' : '') : 'live'; if (!r.sim) $('#sim').remove(); } catch (_) {}
 }
@@ -1288,7 +1289,7 @@ $('#sim')?.addEventListener('click', async e => {
   bs.forEach(x => x.disabled = false);
   showSim(); refreshDeck();
 });
-showSim(); setInterval(showSim, 15000);
+if (DEV) { showSim(); setInterval(showSim, 15000); }
 navigator.serviceWorker?.addEventListener('message', e => { if (e.data?.type === 'open-card') refreshDeck(); });
 setInterval(refreshDeck, 10000);
-start();
+(window.runSetup ? window.runSetup() : Promise.resolve()).catch(() => {}).then(start);   // production: setup first

@@ -1,6 +1,6 @@
 {
-  "name": "Decision Deck",
-  "short_name": "Deck",
+  "name": "Verdict",
+  "short_name": "Verdict",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

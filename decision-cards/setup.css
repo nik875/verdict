@@ -1,0 +1,50 @@
+/* Setup screens (setup.js): the same plain look as the sign-in page. */
+.setup {
+  position: absolute; inset: 0; z-index: 50;
+  display: flex; flex-direction: column; justify-content: space-between;
+  padding: max(28px, env(safe-area-inset-top)) 24px max(24px, env(safe-area-inset-bottom));
+  background: var(--bg-3); color: var(--ivory);
+  user-select: text; -webkit-user-select: text;
+  transition: opacity .25s var(--ease-out);
+}
+.setup.in .setup-body { animation: setupIn .35s var(--ease-out); }
+.setup.out { opacity: 0; pointer-events: none; }
+@keyframes setupIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.app.in-setup .topbar, .app.in-setup .table { visibility: hidden; }
+
+.setup-body { width: 100%; max-width: 380px; margin: auto auto 0; display: grid; gap: 14px; }
+.setup h1 { margin: 0; font: 600 34px/1.12 var(--serif); letter-spacing: -.01em; }
+.setup-lede { margin: 0 0 12px; font-size: 16px; line-height: 1.45; color: #b5ad9d; }
+
+.conns { display: grid; gap: 10px; }
+.conn {
+  display: flex; align-items: center; gap: 14px; min-height: 60px; padding: 12px 16px;
+  border-radius: 14px; border: 1px solid #2c3038; background: #16181d;
+  color: var(--ivory); text-decoration: none; font-size: 16px;
+}
+a.conn:active { opacity: .8; }
+.conn > svg { width: 24px; height: 24px; flex: none; }
+.conn span { display: grid; gap: 2px; min-width: 0; flex: 1; }
+.conn b { font-weight: 600; }
+.conn small { font-size: 13px; color: #9a9384; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.conn.off { opacity: .55; }
+.conn .ok { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: #2f6b3f; color: #fff; flex: none; }
+.conn .ok svg { width: 16px; height: 16px; }
+
+.setup-error { margin: 4px 0 0; color: #e0675d; font-size: 14px; }
+.setup-error[hidden] { display: none; }
+
+.setup-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 16px; font-size: 16px; line-height: 1.4; }
+.setup-steps li { display: flex; gap: 14px; align-items: flex-start; }
+.setup-steps .n {
+  flex: none; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center;
+  border: 1px solid #2c3038; font-size: 14px; font-weight: 600; color: #b5ad9d;
+}
+.ios-share { width: 20px; height: 20px; vertical-align: -4px; color: #0a84ff; }
+
+.setup-primary {
+  width: 100%; max-width: 380px; margin: 28px auto 0; padding: 16px; border: 0; border-radius: 14px;
+  background: var(--ivory); color: var(--ink); font: 600 17px/1 var(--sans); cursor: pointer;
+}
+.setup-primary:active { opacity: .85; }
+.setup-primary:disabled { opacity: .5; }

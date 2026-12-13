@@ -50,16 +50,17 @@ button { font: inherit; color: inherit; }
   padding-top: env(safe-area-inset-top);
 }
 
-/* Desktop: present inside a phone frame */
+/* Desktop, dev mode only (the server sets <html data-mode>): present inside a phone frame beside the notes.
+   Production is the plain full-screen app at every size. */
 .stage-note { display: none; }
 @media (min-width: 760px) and (min-height: 700px) {
-  :root { --app-h: min(844px, calc(100dvh - 48px)); }
-  body { display: grid; place-items: center; background: radial-gradient(ellipse at 50% 40%, #1b1d22 0%, #0a0b0d 70%); }
-  .app {
+  html[data-mode="dev"] { --app-h: min(844px, calc(100dvh - 48px)); }
+  html[data-mode="dev"] body { display: grid; place-items: center; background: radial-gradient(ellipse at 50% 40%, #1b1d22 0%, #0a0b0d 70%); }
+  html[data-mode="dev"] .app {
     width: 390px; border-radius: 48px;
     box-shadow: 0 0 0 10px #0f0f10, 0 0 0 11px #2a2a2c, 0 40px 80px -20px rgba(0,0,0,.8);
   }
-  .stage-note {
+  html[data-mode="dev"] .stage-note {
     display: block; position: fixed;
     left: max(32px, calc(50% - 520px)); top: 50%; transform: translateY(-50%);
     width: 240px; color: rgba(251, 247, 238, .66); font-size: 13.5px; line-height: 1.5;
@@ -74,11 +75,11 @@ button { font: inherit; color: inherit; }
     background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.16); border-bottom-width: 2px; color: var(--ivory);
   }
 }
-@media (min-width: 760px) and (max-width: 1100px) { .stage-note { display: none; } }
+@media (min-width: 760px) and (max-width: 1100px) { html[data-mode="dev"] .stage-note { display: none; } }
 
 /* ---------- Top: remaining-card count ---------- */
 .topbar { height: 46px; display: grid; place-items: center; position: relative; }
-@media (min-width: 760px) and (min-height: 700px) { .topbar { height: 54px; padding-top: 8px; } }
+@media (min-width: 760px) and (min-height: 700px) { html[data-mode="dev"] .topbar { height: 54px; padding-top: 8px; } }
 .count {
   display: inline-flex; align-items: center; gap: 9px;
   color: rgba(251,247,238,.82);
@@ -99,7 +100,7 @@ button { font: inherit; color: inherit; }
   width: min(calc(100% - 24px), 480px);
   transition: transform .45s var(--ease-out), filter .45s, opacity .45s;
 }
-@media (min-width: 760px) and (min-height: 700px) { .slot { bottom: 22px; } }
+@media (min-width: 760px) and (min-height: 700px) { html[data-mode="dev"] .slot { bottom: 22px; } }
 .slot.under { transform: translateY(-8px) scale(.965); filter: brightness(.7); }
 .slot.gone { transform: translateY(30px) scale(.95); opacity: 0; }
 
@@ -349,7 +350,7 @@ button { font: inherit; color: inherit; }
   display: grid; place-items: center; padding: 0 30px;
   pointer-events: none; opacity: 0;
 }
-@media (min-width: 760px) and (min-height: 700px) { .recap { top: 54px; bottom: 22px; } }
+@media (min-width: 760px) and (min-height: 700px) { html[data-mode="dev"] .recap { top: 54px; bottom: 22px; } }
 .recap { --k: 1.8; }   /* slows the whole completion animation; keep BURST_MS in app.js in step */
 .recap.on { opacity: 1; }
 .recap.out { opacity: 0; transform: translateY(-6px); transition: opacity .18s, transform .18s; }

@@ -1,0 +1,152 @@
+'use strict';
+/* Setup (SETUP-SPEC.md screens 2-4), production only. Runs before the deck is dealt, and resumes where the account left
+   off: progress is kept on the server (/api/setup), so Safari and the installed app agree.
+
+     welcome        Connect Google, Connect Slack (then "Connect another workspace"), Continue
+     install        how to Add to Home Screen from Safari, Continue (skipped inside the installed app)
+     notifications  one button for the iOS permission prompt (only in the installed app: Safari on iOS has no push)
+
+   In dev mode (<html data-mode="dev">) there is no setup: runSetup() returns at once. */
+(() => {
+  const ICON = {
+    google: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M22.5 12.3c0-.8-.1-1.5-.2-2.2H12v4.2h5.9a5 5 0 0 1-2.2 3.3v2.7h3.5c2.1-1.9 3.3-4.7 3.3-8Z"/><path fill="#34A853" d="M12 23c3 0 5.5-1 7.2-2.7l-3.5-2.7c-1 .7-2.2 1.1-3.7 1.1-2.9 0-5.3-1.9-6.2-4.5H2.2v2.8A11 11 0 0 0 12 23Z"/><path fill="#FBBC05" d="M5.8 14.2a6.6 6.6 0 0 1 0-4.3V7.1H2.2a11 11 0 0 0 0 9.9l3.6-2.8Z"/><path fill="#EA4335" d="M12 5.4c1.6 0 3.1.6 4.2 1.7l3.2-3.2A11 11 0 0 0 2.2 7.1l3.6 2.8C6.7 7.3 9.1 5.4 12 5.4Z"/></svg>',
+    slack: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#E01E5A" d="M5 15.2a2.1 2.1 0 1 1-2.1-2.1H5v2.1Zm1 0a2.1 2.1 0 0 1 4.2 0v5.2a2.1 2.1 0 1 1-4.2 0v-5.2Z"/><path fill="#36C5F0" d="M8.1 5a2.1 2.1 0 1 1 2.1-2.1V5H8.1Zm0 1a2.1 2.1 0 0 1 0 4.2H2.9a2.1 2.1 0 1 1 0-4.2h5.2Z"/><path fill="#2EB67D" d="M19 8.1a2.1 2.1 0 1 1 2.1 2.1H19V8.1Zm-1 0a2.1 2.1 0 0 1-4.2 0V2.9a2.1 2.1 0 1 1 4.2 0v5.2Z"/><path fill="#ECB22E" d="M15.9 19a2.1 2.1 0 1 1-2.1 2.1V19h2.1Zm0-1a2.1 2.1 0 0 1 0-4.2h5.2a2.1 2.1 0 1 1 0 4.2h-5.2Z"/></svg>',
+    check: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    share: '<svg class="ios-share" viewBox="0 0 24 24" aria-label="Share"><path d="M12 3v12M8 7l4-4 4 4M6 11H5a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-8a1 1 0 0 0-1-1h-1" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  };
+  const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  const pushable = () => 'Notification' in window && 'serviceWorker' in navigator && 'PushManager' in window;
+
+  async function call(path, body) {
+    const r = await fetch(path, body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    if (r.status === 401) { location.href = '/login?next=' + encodeURIComponent(location.pathname); throw new Error('Signed out'); }
+    if (!r.ok) throw new Error(r.status);
+    return r.json();
+  }
+
+  function screenFor(st) {
+    if (!st.steps.welcome) return 'welcome';
+    if (!st.steps.install && !standalone()) return 'install';
+    if (!st.steps.notifications && standalone() && pushable() && Notification.permission !== 'denied') return 'notifications';
+    return null;
+  }
+
+  async function subscribe() {
+    const { key } = await call('/api/push/key');
+    if (!key) return;
+    const reg = await navigator.serviceWorker.ready;
+    const raw = Uint8Array.from(atob((key + '='.repeat((4 - key.length % 4) % 4)).replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+    const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: raw });
+    await call('/api/push/subscribe', sub.toJSON());
+  }
+
+  window.runSetup = async function runSetup() {
+    if (document.documentElement.dataset.mode === 'dev') return;
+    document.querySelector('.stage-note')?.remove();
+    document.getElementById('simPanel')?.remove();
+    let st;
+    try { st = await call('/api/setup'); } catch (_) { return; }   // can't reach it: show the deck, which says so
+    if (st.mode !== 'live') return;
+
+    const q = new URLSearchParams(location.search);
+    let error = q.get('connect_error');
+    if (q.has('connect_error') || q.has('connected')) history.replaceState(null, '', location.pathname);
+
+    if (!screenFor(st)) {
+      // already set up; in the installed app, keep its push subscription current without asking again
+      if (standalone() && pushable() && Notification.permission === 'granted') subscribe().catch(() => {});
+      return;
+    }
+
+    const app = document.getElementById('app');
+    const el = document.createElement('section');
+    el.className = 'setup';
+    el.setAttribute('role', 'dialog');
+    el.setAttribute('aria-label', 'Set up Verdict');
+    app.appendChild(el);
+    app.classList.add('in-setup');
+
+    return new Promise(resolve => {
+      let poll = null, shown = null;
+      const done = async step => {
+        try { st = await call('/api/setup', { step }); } catch (_) { st.steps[step] = true; }
+        show();
+      };
+
+      function show() {
+        const s = screenFor(st);
+        clearInterval(poll); poll = null;
+        if (!s) {
+          el.classList.add('out');
+          app.classList.remove('in-setup');
+          setTimeout(() => el.remove(), 260);
+          return resolve();
+        }
+        if (s !== shown) { el.classList.remove('in'); void el.offsetWidth; el.classList.add('in'); shown = s; }
+        ({ welcome, install, notifications })[s]();
+      }
+
+      function welcome() {
+        const g = st.google, sl = st.slack, ws = sl.workspaces.filter(w => !w.error);
+        const row = (icon, label, sub, ok) => `<div class="conn done">${icon}<span><b>${esc(label)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</span><i class="ok">${ICON.check}</i></div>`;
+        const btn = (href, icon, label, on) => on
+          ? `<a class="conn" href="${href}">${icon}<span><b>${label}</b></span></a>`
+          : `<div class="conn off">${icon}<span><b>${label}</b><small>Not set up on this server yet</small></span></div>`;
+        el.innerHTML = `
+          <div class="setup-body">
+            <h1>Welcome to Verdict</h1>
+            <p class="setup-lede">Connect your Equistamp, MAIP, and Gmail workspaces</p>
+            <div class="conns">
+              ${g.connected ? row(ICON.google, 'Google', g.email, true) : btn('/auth/google/start', ICON.google, 'Connect Google', g.configured)}
+              ${ws.map(w => row(ICON.slack, w.name, 'Slack', true)).join('')}
+              ${btn(ws.length ? '/auth/slack/start?another=1' : '/auth/slack/start', ICON.slack, ws.length ? 'Connect another workspace' : 'Connect Slack', sl.configured)}
+            </div>
+            <p class="setup-error" role="alert" ${error ? '' : 'hidden'}>${esc(error)}</p>
+          </div>
+          <button class="setup-primary" type="button">Continue</button>`;
+        el.querySelector('.setup-primary').onclick = () => { error = null; done('welcome'); };
+        // an approval finished in another browser still shows up here
+        poll = setInterval(async () => {
+          try {
+            const n = await call('/api/setup');
+            const sig = x => JSON.stringify([x.google.connected, x.slack.workspaces.map(w => w.team_id)]);
+            if (sig(n) !== sig(st)) { st = n; show(); }
+          } catch (_) {}
+        }, 3000);
+      }
+
+      function install() {
+        el.innerHTML = `
+          <div class="setup-body">
+            <h1>Add Verdict to your Home Screen</h1>
+            <p class="setup-lede">It opens like an app, and it can tell you when a decision is waiting.</p>
+            <ol class="setup-steps">
+              <li><span class="n">1</span><span>Tap ${ICON.share} <b>Share</b> in Safari’s toolbar</span></li>
+              <li><span class="n">2</span><span>Scroll down and tap <b>Add to Home Screen</b></span></li>
+              <li><span class="n">3</span><span>Tap <b>Add</b>, then open Verdict from your Home Screen</span></li>
+            </ol>
+          </div>
+          <button class="setup-primary" type="button">Continue</button>`;
+        el.querySelector('.setup-primary').onclick = () => done('install');
+      }
+
+      function notifications() {
+        el.innerHTML = `
+          <div class="setup-body">
+            <h1>Turn on notifications</h1>
+            <p class="setup-lede">Verdict lets you know when something needs your call.</p>
+          </div>
+          <button class="setup-primary" type="button">Allow notifications</button>`;
+        const b = el.querySelector('.setup-primary');
+        b.onclick = async () => {
+          b.disabled = true;
+          try { if (await Notification.requestPermission() === 'granted') await subscribe(); } catch (_) {}
+          done('notifications');
+        };
+      }
+
+      show();
+    });
+  };
+})();
