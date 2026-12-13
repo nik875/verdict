@@ -16,9 +16,9 @@ import uuid
 
 from . import contract as C
 from . import later as L
-from .pipeline import card_messages, fmt, load_card
+from .pipeline import card_messages, fmt, load_card, people_line
 from .recipients import card_context, resolve, resolve_all
-from .timeutil import iso, parse
+from .timeutil import iso, local, parse
 
 TAG = "— sent by Chris's assistant"
 PLACEHOLDER = re.compile(r'\[[^\[\]\n]{1,60}\]')
@@ -246,6 +246,55 @@ class Actions:
                                               json.dumps(actions), out.get('clarify'), iso(self._now())))
         return {'id': pid, 'summary': out.get('summary') or '', 'clarify': out.get('clarify'), 'actions': actions,
                 'transcript': transcript.strip()}
+
+    # ---- ask: the "?" chat ------------------------------------------------------------------------------------------
+    ASK_THREAD_N = 40      # earlier messages from the card's own conversation
+    ASK_ELSEWHERE_N = 20   # recent messages from the same people in other conversations
+    ASK_TURNS = 10         # earlier questions and answers kept
+
+    def ask_input(self, card: dict, question: str, history: list[dict]) -> str:
+        c, src = card['content'], card['content']['source']
+        msgs = card_messages(self.db, card['id'])
+        first = msgs[0]['ts'] if msgs else card.get('opened_ts') or iso(self._now())
+        lines = [f"Current time: {local(self._now()).strftime('%A %Y-%m-%d %H:%M')} Central", '', 'CARD:',
+                 f"Title: {c['title']}", f"From: {c.get('asker')} in {src['chat']} ({src['platform']})",
+                 f"Summary: {c['summary']}"]
+        for o in c.get('options') or []:
+            lines.append(f"Option: {o['label']}")
+            lines += [f"  - {a['verb']} {a.get('who') or a['to']}: \"{a.get('text') or ''}\"" for a in o['actions']]
+        if not c.get('options'):
+            lines.append('No suggested options: Chris says or types what he wants.')
+        if card['state'] == 'withdrawn' and card.get('resolution'):
+            lines.append(f"No longer needs him: {card['resolution']}")
+        prior = self.db.all('SELECT * FROM messages WHERE conv_id=? AND ts<? ORDER BY ts DESC LIMIT ?',
+                            (card['conv_id'], first, self.ASK_THREAD_N))[::-1]
+        after = self.db.all('SELECT * FROM messages WHERE conv_id=? AND ts>=? AND ts<=? ORDER BY ts',
+                            (card['conv_id'], first, iso(self._now())))
+        lines += ['', 'THIS CONVERSATION:'] + [fmt(m, 800) for m in prior] + [fmt(m) for m in after or msgs]
+        senders = list(dict.fromkeys(m['sender'] for m in msgs if not m['is_chris']))
+        if senders:
+            q = ','.join('?' * len(senders))
+            other = self.db.all(f'SELECT * FROM messages WHERE sender IN ({q}) AND conv_id<>? AND ts<=? '
+                                f'ORDER BY ts DESC LIMIT ?', (*senders, card['conv_id'], iso(self._now()),
+                                                               self.ASK_ELSEWHERE_N))[::-1]
+            if other:
+                lines += ['', 'ELSEWHERE:'] + [f"({m['conv_title']}) {fmt(m, 500)}" for m in other]
+            lines += ['', 'PEOPLE:'] + [people_line(self.db, n, first) for n in senders]
+        if history:
+            lines += ['', 'CHAT SO FAR:']
+            for t in history[-self.ASK_TURNS:]:
+                lines += [f"Chris: {t.get('q', '').strip()}", f"You: {t.get('a', '').strip()}"]
+        lines += ['', 'QUESTION:', question.strip()]
+        return '\n'.join(lines)
+
+    def ask(self, card_id: str, question: str, history: list[dict] | None = None) -> dict:
+        """Answer a question about the card from its messages. Changes nothing."""
+        card = self._card(card_id, None)
+        if not question or not question.strip():
+            raise ActionError(400, 'empty question')
+        out = self.llm.call(C.ASK_SYSTEM, self.ask_input(card, question, history or []), C.ASK_SCHEMA,
+                            model=self.voice_model)
+        return {'answer': (out.get('answer') or '').strip() or "I couldn't find an answer in the messages."}
 
     # ---- later -------------------------------------------------------------------------------------------------------
     def _block_description(self, card: dict) -> str:

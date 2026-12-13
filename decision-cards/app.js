@@ -11,6 +11,8 @@ const CH = {
   email:    { label: 'Email',    color: '#b5482f', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><rect x="3.5" y="5.5" width="17" height="13" rx="2"/><path d="m4 7 8 6 8-6"/></svg>' },
 };
 const KBD_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 4.5 12 2l2.5 2.5"/><rect x="3" y="8" width="18" height="12" rx="2.5"/><path d="M7 12h.01M10.3 12h.01M13.7 12h.01M17 12h.01M8 16h8"/></svg>';
+const ASK_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 0 1 4.9.7c0 1.7-2.5 2.2-2.5 3.6M12 17h.01"/></svg>';
+const ASK_BTN = `<button class="ask" type="button" aria-label="Ask a question about this">${ASK_SVG}</button>`;
 const MIC_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
 
 let DECISIONS = [];   // open cards, in the shape the deck draws (server/app/ui.py)
@@ -97,7 +99,7 @@ function frontHTML(d) {
       <p class="summary lead">${esc(d.summary)}</p>
       ${d.error ? `<p class="card-error">${esc(d.error)}. Swipe to try again.</p>` : ''}
       <div class="mic-zone">
-        <button class="kbd" type="button" aria-label="Type what you want">${KBD_SVG}</button>
+        <div class="aux">${ASK_BTN}<button class="kbd" type="button" aria-label="Type what you want">${KBD_SVG}</button></div>
         <button class="mic" type="button" aria-label="Hold to say what you want">${MIC_SVG}</button>
       </div>
     </div>`;
@@ -112,7 +114,7 @@ function optionHTML(d, side) {
       <div class="label">Proposed Sends</div>
       <ul class="actions">${o.actions.map((a, i) => actionRow(a, i)).join('')}</ul>
       <div class="mic-zone">
-        <button class="kbd" type="button" aria-label="Type what you want">${KBD_SVG}</button>
+        <div class="aux">${ASK_BTN}<button class="kbd" type="button" aria-label="Type what you want">${KBD_SVG}</button></div>
         <button class="mic" type="button" aria-label="Hold to change this option">${MIC_SVG}</button>
       </div>
     </div>`;
@@ -123,9 +125,9 @@ function openHTML(d) {
     <div class="body">
       <div class="tag">Your call</div>
       <h2 class="title">No suggested reply.</h2>
-      <p class="summary">Hold the mic and say what you want to happen, or tap the keyboard to type it.</p>
+      <p class="summary">Hold the mic and say what you want to happen, or tap the keyboard to type it. Tap ? to ask about it first.</p>
       <div class="mic-zone">
-        <button class="kbd" type="button" aria-label="Type what you want">${KBD_SVG}</button>
+        <div class="aux">${ASK_BTN}<button class="kbd" type="button" aria-label="Type what you want">${KBD_SVG}</button></div>
         <button class="mic" type="button" aria-label="Hold to say what you want">${MIC_SVG}</button>
       </div>
     </div>`;
@@ -142,7 +144,7 @@ function wildHTML(d, v, label, chain) {
       <div class="label">Proposed Sends</div>
       <ul class="actions">${v.actions.map((a, i) => actionRow(a, i)).join('')}</ul>
       <div class="mic-zone">
-        <button class="kbd" type="button" aria-label="Type a change">${KBD_SVG}</button>
+        <div class="aux">${ASK_BTN}<button class="kbd" type="button" aria-label="Type a change">${KBD_SVG}</button></div>
         <button class="mic" type="button" aria-label="Hold to change this">${MIC_SVG}</button>
       </div>
     </div>`;
@@ -859,6 +861,123 @@ table.addEventListener('click', e => {
   const k = e.target.closest('.kbd');
   const owner = [S.wild, S.active].find(x => x && x.slot.contains(k));
   if (k && owner) openCompose(owner);
+});
+/* ---------- Ask: questions about the card, answered from its messages. Typed, or held mic. Changes nothing. ---------- */
+const askEl = $('#askchat'), askLog = $('#askLog'), askInput = $('#askInput'), askMicBtn = $('#askMic');
+let Q = null;   // { c, busy, rec }
+function openAsk(c) {
+  if (Q || C || M || !c || c.busy || S.locked || (S.wild && c !== S.wild)) return;
+  if (c.teaching) stopTeach(c);
+  S.locked = true;
+  Q = { c };
+  c.askLog = c.askLog || [];
+  $('#askCtx').innerHTML = `<div class="tag">Ask about this</div><h2 class="title">${esc(c.d.title)}</h2>`;
+  renderAsk();
+  askInput.value = '';
+  const r = c.slot.getBoundingClientRect(), a = app.getBoundingClientRect();
+  Object.assign(askEl.style, { left: `${r.left - a.left}px`, top: `${r.top - a.top}px`, width: `${r.width}px`, height: `${r.height}px` });
+  askEl.style.setProperty('--cw', `${r.width}px`);
+  askEl.classList.add('on');
+  app.classList.add('composing');
+  c.slot.classList.add('composing');
+  askInput.focus({ preventScroll: true });
+  syncAsk();
+}
+function renderAsk() {
+  const log = Q.c.askLog;
+  askLog.innerHTML = (log.length ? '' : `<p class="ask-hint">Who someone is, what was said before, what an option would send. Answers come from the messages.</p>`)
+    + log.map(t => `<div class="q">${esc(t.q)}</div>${t.a == null ? '<div class="a pending"><i></i><i></i><i></i></div>'
+      : `<div class="a${t.err ? ' err' : ''}">${esc(t.a)}</div>`}`).join('');
+  askLog.scrollTop = askLog.scrollHeight;
+}
+function closeAsk() {
+  if (!Q) return;
+  stopAskRec(true);
+  Q.c.slot.classList.remove('composing');
+  app.classList.remove('composing');
+  askEl.classList.remove('on');
+  askInput.blur();
+  Q = null; S.locked = false;
+}
+function syncAsk() {
+  $('#askSend').disabled = !askInput.value.trim() || !!Q?.busy;
+  askEl.classList.toggle('typing', !!askInput.value.trim());
+}
+async function sendAsk(text) {
+  text = (text ?? askInput.value).trim();
+  if (!Q || Q.busy || !text) return;
+  const q = Q, c = q.c, turn = { q: text, a: null };
+  const history = c.askLog.filter(t => t.a != null && !t.err).map(({ q, a }) => ({ q, a }));
+  c.askLog.push(turn);
+  askInput.value = '';
+  q.busy = true; syncAsk(); renderAsk();
+  try { turn.a = (await api(`/api/cards/${c.d.id}/ask`, { question: text, history })).answer; }
+  catch (e) { turn.a = `Couldn’t answer: ${e.message}`; turn.err = true; }
+  q.busy = false;
+  if (Q === q) { syncAsk(); renderAsk(); }
+}
+// the chat's mic: hold to ask out loud; the clip is transcribed like the card's mic, then asked
+async function startAskRec() {
+  if (!Q || Q.busy || Q.rec) return;
+  if (!CAN_REC) return toast('Voice isn’t available here. Type instead.');
+  const rec = Q.rec = { t0: performance.now(), holding: true };
+  askMicBtn.classList.add('holding');
+  askInput.placeholder = 'Listening…';
+  try { rec.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
+  catch (e) { stopAskRec(true); return toast(e.name === 'NotAllowedError' ? 'Allow the microphone to ask out loud' : `Mic unavailable: ${e.message}`); }
+  if (!Q || Q.rec !== rec || !rec.holding) { rec.stream.getTracks().forEach(t => t.stop()); return; }
+  const type = REC_TYPES.find(t => MediaRecorder.isTypeSupported(t)), chunks = [];
+  rec.mr = new MediaRecorder(rec.stream, type ? { mimeType: type } : undefined);
+  rec.mr.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
+  rec.mr.onstop = () => askTranscribe(rec, new Blob(chunks, { type: rec.mr.mimeType || type || 'audio/webm' }));
+  rec.mr.start();
+}
+function stopAskRec(cancel) {
+  const rec = Q?.rec;
+  if (!rec) return;
+  rec.holding = false;
+  askMicBtn.classList.remove('holding');
+  askInput.placeholder = 'Ask a question';
+  if (cancel || !rec.mr || performance.now() - rec.t0 < 450) {
+    if (rec.mr && rec.mr.state !== 'inactive') { rec.mr.onstop = null; rec.mr.stop(); }
+    rec.stream?.getTracks().forEach(t => t.stop());
+    Q.rec = null;
+    if (!cancel) toast('Hold the mic while you ask');
+    return;
+  }
+  askInput.placeholder = 'Transcribing…';
+  rec.mr.stop();
+  rec.stream.getTracks().forEach(t => t.stop());
+}
+async function askTranscribe(rec, blob) {
+  const q = Q;
+  if (!q || q.rec !== rec) return;
+  let text = '';
+  try {
+    const r = await fetch(`/api/cards/${q.c.d.id}/transcribe`, { method: 'POST', headers: { 'content-type': blob.type }, body: blob });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.status);
+    text = ((await r.json()).text || '').trim();
+  } catch (e) { toast(`Couldn’t transcribe that: ${e.message}`); }
+  if (Q !== q) return;
+  q.rec = null;
+  askInput.placeholder = 'Ask a question';
+  if (text) sendAsk(text); else if (!askInput.value) toast('Didn’t catch that. Hold the mic while you ask.');
+}
+askInput.addEventListener('input', syncAsk);
+askInput.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendAsk(); }
+  else if (e.key === 'Escape') { e.preventDefault(); closeAsk(); }
+});
+$('#askSend').addEventListener('click', () => sendAsk());
+$('#askClose').addEventListener('click', closeAsk);
+askMicBtn.addEventListener('pointerdown', e => { e.preventDefault(); askMicBtn.setPointerCapture?.(e.pointerId); startAskRec(); });
+askMicBtn.addEventListener('pointerup', () => stopAskRec(false));
+askMicBtn.addEventListener('pointercancel', () => stopAskRec(true));
+askMicBtn.addEventListener('contextmenu', e => e.preventDefault());
+table.addEventListener('click', e => {
+  const k = e.target.closest('.ask');
+  const owner = [S.wild, S.active].find(x => x && x.slot.contains(k));
+  if (k && owner) openAsk(owner);
 });
 // a new proposal goes on top; an edit of a proposal turns that same card over with the revision
 function propose(c, src) {

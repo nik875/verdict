@@ -398,7 +398,12 @@ button { font: inherit; color: inherit; }
 .card-x { color: rgba(107,100,90,.7); }
 .wild-face .actions { margin-bottom: auto; }
 
-/* keyboard button: quiet, above the mic */
+/* keyboard and ask buttons: quiet, side by side above the mic */
+.aux { display: flex; gap: 6px; }
+.ask { width: 44px; height: 36px; border: none; border-radius: 10px; background: transparent; display: grid; place-items: center; color: var(--muted); cursor: pointer; }
+.ask svg { width: 24px; height: 24px; }
+.ask:active { background: rgba(0,0,0,.05); }
+.ask:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 .kbd {
   width: 44px; height: 36px; border: none; border-radius: 10px; background: transparent;
   display: grid; place-items: center; color: var(--muted); cursor: pointer;
@@ -467,7 +472,7 @@ button { font: inherit; color: inherit; }
 .face.dense .act { padding: 8px 12px; }
 .face.dense .actions { gap: 6px; }
 .face.dense .mic-zone { gap: 4px; padding-top: 10px; }
-.face.dense .kbd { height: 30px; }
+.face.dense .kbd, .face.dense .ask { height: 30px; }
 .face.dense .top-actions { margin-bottom: 10px; }
 .face.dense .open-thread { min-height: 32px; padding-block: 4px; }
 .face.denser .summary { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
@@ -599,9 +604,11 @@ button { font: inherit; color: inherit; }
 .open-face .tag { margin: 0 auto; align-self: center; }
 .open-face .title { margin-top: max(10px, 3cqw); }
 .open-face .summary { max-width: 26ch; color: var(--ink-2); }
-.open-face .mic-zone { margin-top: max(28px, 9cqw); flex-direction: row-reverse; gap: max(18px, 6cqw); }
+.open-face .mic-zone { margin-top: max(28px, 9cqw); flex-direction: row; gap: max(18px, 6cqw); }
+.open-face .aux { display: contents; }
+.open-face .ask { order: 0; } .open-face .mic { order: 1; } .open-face .kbd { order: 2; }
 .open-face .mic { transform: scale(1.35); }
-.open-face .kbd { height: max(44px, 13cqw); width: max(44px, 13cqw); border-radius: 50%; box-shadow: inset 0 0 0 1px var(--rule); }
+.open-face .kbd, .open-face .ask { height: max(44px, 13cqw); width: max(44px, 13cqw); border-radius: 50%; box-shadow: inset 0 0 0 1px var(--rule); }
 
 /* withdrawn while Chris looked at it: what resolved it, above the original ask, which fades back */
 .front .resolved {
@@ -627,3 +634,31 @@ button { font: inherit; color: inherit; }
   background: transparent; color: var(--ink); font: inherit; font-size: max(13px, 3.8cqw);
 }
 .rm-exact input:focus { outline: 2px solid var(--ink); outline-offset: -1px; }
+
+/* ask: a chat about the card over it; the question box takes a held mic or typing */
+.ask-chat .compose-ctx .title { font-size: max(18px, 5.4cqw); }
+.ask-log {
+  flex: 1; min-height: 0; overflow-y: auto; margin-top: 12px; padding: 4px 0;
+  display: flex; flex-direction: column; gap: 8px;
+  font-size: max(15px, 4.3cqw); line-height: 1.45;
+}
+.ask-hint { margin: auto 0 0; color: var(--muted); font-size: max(14px, 4cqw); }
+.ask-log .q { align-self: flex-end; max-width: 85%; padding: 8px 12px; border-radius: 14px 14px 4px 14px; background: var(--ink); color: var(--ivory); user-select: text; -webkit-user-select: text; }
+.ask-log .a { align-self: flex-start; max-width: 92%; padding: 8px 12px; border-radius: 14px 14px 14px 4px; background: rgba(0,0,0,.045); color: var(--ink); white-space: pre-wrap; user-select: text; -webkit-user-select: text; }
+.ask-log .q:first-child { margin-top: auto; }
+.ask-log .a.err { color: var(--muted); font-style: italic; }
+.ask-log .a.pending { display: flex; gap: 4px; padding: 12px 14px; }
+.ask-log .a.pending i { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); animation: askdot 1s infinite; }
+.ask-log .a.pending i:nth-child(2) { animation-delay: .15s; } .ask-log .a.pending i:nth-child(3) { animation-delay: .3s; }
+@keyframes askdot { 0%, 60%, 100% { opacity: .25; } 30% { opacity: 1; } }
+.ask-chat .compose-box { margin-top: 10px; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; }
+.ask-chat .compose-box textarea { min-height: 1.5em; max-height: 6em; }
+.ask-mic {
+  width: 40px; height: 40px; border-radius: 50%; border: none; cursor: pointer; touch-action: none;
+  display: grid; place-items: center; background: transparent; color: var(--ink-2);
+  box-shadow: inset 0 0 0 1.5px var(--rule); transition: transform .15s, background .2s, color .2s;
+}
+.ask-mic svg { width: 20px; height: 20px; }
+.ask-mic.holding { transform: scale(.94); background: var(--ink); color: var(--ivory); box-shadow: none; }
+.ask-chat.typing .ask-mic { display: none; }
+.ask-chat:not(.typing) .compose-send { display: none; }

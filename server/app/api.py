@@ -55,6 +55,11 @@ class Decide(BaseModel):
     slot: dict | None = None          # {day, m, minutes}: the time Chris picked for the option's calendar action
 
 
+class Ask(BaseModel):
+    question: str
+    history: list[dict] = []          # earlier turns of this chat: [{q, a}]
+
+
 class Revise(BaseModel):
     transcript: str
     base: str | None = None           # left | right | a proposal id | None (the decision itself)
@@ -227,6 +232,10 @@ def create_app(sim=None, ticker: bool = True, signing_secret: str | None = None,
     def revise(cid: str, body: Revise):
         p = run(S().actions.revise, cid, body.transcript, body.base)
         return ui_proposal(p)
+
+    @api.post('/api/cards/{cid}/ask')
+    def ask(cid: str, body: Ask):
+        return run(S().actions.ask, cid, body.question, body.history)
 
     @api.post('/api/cards/{cid}/transcribe')
     async def transcribe(cid: str, request: Request):
