@@ -1262,15 +1262,10 @@ $('#undoBtn').addEventListener('click', async () => {
 });
 
 /* ---------- Notifications (Web Push); asked for from a tap, as iOS requires ---------- */
-const b64u = s => Uint8Array.from(atob((s + '='.repeat((4 - s.length % 4) % 4)).replace(/-/g, '+').replace(/_/g, '/')), ch => ch.charCodeAt(0));
 async function enablePush(btn) {
   try {
     if (await Notification.requestPermission() !== 'granted') return toast('Notifications are off');
-    const { key } = await api('/api/push/key');
-    if (!key) return toast('Notifications aren’t set up yet');
-    const reg = await navigator.serviceWorker.ready;
-    const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u(key) });
-    await api('/api/push/subscribe', sub.toJSON());
+    if (!await window.pushSubscribe()) return toast('Notifications aren’t set up yet');
     btn?.remove();
     toast('Notifications on');
   } catch (_) { toast('Couldn’t turn on notifications'); }

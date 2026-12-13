@@ -38,14 +38,21 @@
     return null;
   }
 
-  async function subscribe() {
+  // Subscribe this device and hand the subscription to the server. One made for an older server key can't receive
+  // (and a new subscribe() would throw), so it is replaced. Returns false when the server has no push set up.
+  window.pushSubscribe = async function pushSubscribe() {
     const { key } = await call('/api/push/key');
-    if (!key) return;
+    if (!key) return false;
     const reg = await navigator.serviceWorker.ready;
     const raw = Uint8Array.from(atob((key + '='.repeat((4 - key.length % 4) % 4)).replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
-    const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: raw });
+    let sub = await reg.pushManager.getSubscription();
+    const had = sub && sub.options.applicationServerKey && new Uint8Array(sub.options.applicationServerKey);
+    if (sub && !(had && had.length === raw.length && had.every((v, i) => v === raw[i]))) { await sub.unsubscribe(); sub = null; }
+    sub = sub || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: raw });
     await call('/api/push/subscribe', sub.toJSON());
-  }
+    return true;
+  };
+  const subscribe = () => window.pushSubscribe();
 
   const REOPEN = 'verdict.account';   // set while a Connect from the panel is away at Google or Slack
 

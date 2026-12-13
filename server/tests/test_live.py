@@ -378,3 +378,11 @@ def test_deck_counts_messages_processed_since_install(live):
         a.db.x("INSERT INTO messages (id, source, account, conv_id, sender, is_chris, ts, text, handled) "
                "VALUES (?, 'slack', 'slack:T1', 'D1', 'Ann', ?, '2026-12-13T12:00:00.000Z', 'hi', ?)", (f'm{i}', chris, handled))
     assert c.get('/api/deck').json()['processed'] == 2
+
+
+def test_vapid_subject_is_an_address_apple_accepts():
+    from app.push import vapid_subject
+    assert vapid_subject({}) == 'https://verdict.kalidasu.com'
+    assert vapid_subject({'PUBLIC_URL': 'https://example.org/'}) == 'https://example.org'
+    assert vapid_subject({'PUBLIC_URL': 'http://localhost:8765'}) == 'https://verdict.kalidasu.com'
+    assert vapid_subject({'VAPID_SUBJECT': 'mailto:ops@example.org', 'PUBLIC_URL': 'https://x.org'}) == 'mailto:ops@example.org'

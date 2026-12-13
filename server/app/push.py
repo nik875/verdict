@@ -8,6 +8,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import sys
 
 from .timeutil import iso
 
@@ -23,10 +24,20 @@ class RecordingSender:
         return 201
 
 
+def vapid_subject(env=os.environ) -> str:
+    """Who the push services can contact. Apple's rejects a subject it can't use (a mailto at localhost gets 403
+    BadJwtToken), so it is the site's https address: VAPID_SUBJECT, else PUBLIC_URL, else the production site."""
+    sub = env.get('VAPID_SUBJECT') or ''
+    if sub.startswith(('https://', 'mailto:')):
+        return sub
+    url = (env.get('PUBLIC_URL') or '').rstrip('/')
+    return url if url.startswith('https://') else 'https://verdict.kalidasu.com'
+
+
 class WebPushSender:
     """Real Web Push with VAPID. Keys are generated on first run and kept in `key_dir`."""
 
-    def __init__(self, key_dir: str, subject: str = 'mailto:decision-deck@localhost'):
+    def __init__(self, key_dir: str, subject: str | None = None):
         from py_vapid import Vapid
         from cryptography.hazmat.primitives import serialization
         os.makedirs(key_dir, exist_ok=True)
@@ -37,7 +48,7 @@ class WebPushSender:
         v = Vapid.from_file(self.key_path)
         raw = v.public_key.public_bytes(serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)
         self.public_key = base64.urlsafe_b64encode(raw).rstrip(b'=').decode()
-        self.subject = subject
+        self.subject = subject or vapid_subject()
 
     def send(self, sub: dict, payload: dict) -> int:
         from pywebpush import webpush, WebPushException
@@ -46,7 +57,11 @@ class WebPushSender:
                         ttl=24 * 3600)
             return getattr(r, 'status_code', 201)
         except WebPushException as e:
-            return getattr(e.response, 'status_code', 500) if e.response is not None else 500
+            code = getattr(e.response, 'status_code', 500) if e.response is not None else 500
+            why = (e.response.text if e.response is not None else str(e))[:200]
+            host = str(sub.get('endpoint', '')).split('/')[2:3]
+            print(f'push to {host[0] if host else "?"} failed: {code} {why}', file=sys.stderr, flush=True)
+            return code
 
 
 class Push:
