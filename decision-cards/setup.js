@@ -193,8 +193,15 @@
 
     return new Promise(resolve => {
       let poll = null, shown = null;
+      // a step only counts once the server has it: a save lost (say, to a deploy restarting the server) would play the
+      // tutorial again on the next load, so it is retried for a while before going on without it
       const done = async step => {
-        try { st = await call('/api/setup', { step }); } catch (_) { st.steps[step] = true; }
+        for (let i = 0; ; i++) {
+          try { st = await call('/api/setup', { step }); break; } catch (e) {
+            if (e.message === 'Signed out' || i >= 8) { st.steps[step] = true; break; }
+            await new Promise(r => setTimeout(r, 750 * (i + 1)));
+          }
+        }
         show();
       };
 

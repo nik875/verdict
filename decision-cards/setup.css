@@ -127,7 +127,7 @@ a.conn:active { opacity: .8; }
 .coach { position: absolute; inset: 0; z-index: 45; pointer-events: none; --tut-blue: #6ea8ff; --tut-blue-rgb: 110,168,255; }
 /* the instruction: a quiet glass pill that fades in and stays put */
 .coach-pill {
-  position: absolute; left: 50%; bottom: max(112px, calc(env(safe-area-inset-bottom) + 96px));
+  position: absolute; left: 50%; bottom: calc(204px + env(safe-area-inset-bottom));   /* above the card's ? / keyboard / mic, with room for the dot under it */
   display: grid; justify-items: center; gap: 9px; width: max-content; max-width: min(330px, calc(100% - 56px));
   padding: 12px 18px 14px; border-radius: 18px;
   background: rgba(22,24,30,.84);
@@ -150,8 +150,51 @@ a.conn:active { opacity: .8; }
 }
 .coach-arrow { width: 18px; height: 18px; flex: none; color: var(--tut-blue); opacity: .9; }
 
+/* the touch point: a small blue dot under the coach pill (never over the card's text) drags the way to swipe and fades;
+   plays twice, then leaves him to it */
+.ghost { position: absolute; left: 50%; bottom: calc(172px + env(safe-area-inset-bottom)); width: 0; height: 0; opacity: 0; }
+.coach.on .ghost { opacity: 1; transition: opacity .4s .8s; }
+.coach.touching .ghost { opacity: 0; transition: opacity .15s; }
+.ghost-dot {
+  position: absolute; left: -17px; top: -17px; width: 34px; height: 34px; border-radius: 50%;
+  background: rgba(var(--tut-blue-rgb), .38); border: 1.5px solid rgba(var(--tut-blue-rgb), .9);
+  box-shadow: 0 4px 14px rgba(0,0,0,.3);
+  animation: ghostR 3.4s cubic-bezier(.4,0,.2,1) .8s 2 both;
+}
+.ghost-trail {
+  position: absolute; top: -2px; left: 0; width: 110px; height: 4px; border-radius: 2px;
+  background: linear-gradient(90deg, rgba(var(--tut-blue-rgb),0), rgba(var(--tut-blue-rgb),.45));
+  transform-origin: left center;
+  animation: trailR 3.4s cubic-bezier(.4,0,.2,1) .8s 2 both;
+}
+.coach.go-left .ghost-dot { animation-name: ghostL; }
+.coach.go-left .ghost-trail { left: auto; right: 0; transform-origin: right center;
+  background: linear-gradient(270deg, rgba(var(--tut-blue-rgb),0), rgba(var(--tut-blue-rgb),.45)); animation-name: trailL; }
+@keyframes ghostR {
+  0% { opacity: 0; transform: translate(-40px, 0); }
+  10%, 18% { opacity: 1; transform: translate(-40px, 0); }
+  48% { opacity: 1; transform: translate(70px, 0); }
+  58%, 100% { opacity: 0; transform: translate(80px, 0); }
+}
+@keyframes ghostL {
+  0% { opacity: 0; transform: translate(40px, 0); }
+  10%, 18% { opacity: 1; transform: translate(40px, 0); }
+  48% { opacity: 1; transform: translate(-70px, 0); }
+  58%, 100% { opacity: 0; transform: translate(-80px, 0); }
+}
+@keyframes trailR {
+  0%, 18% { opacity: 0; transform: translate(-40px, 0) scaleX(0); }
+  48% { opacity: 1; transform: translate(-40px, 0) scaleX(1); }
+  58%, 100% { opacity: 0; transform: translate(-40px, 0) scaleX(1); }
+}
+@keyframes trailL {
+  0%, 18% { opacity: 0; transform: translate(40px, 0) scaleX(0); }
+  48% { opacity: 1; transform: translate(40px, 0) scaleX(1); }
+  58%, 100% { opacity: 0; transform: translate(40px, 0) scaleX(1); }
+}
 @media (prefers-reduced-motion: reduce) {
-  .coach-pill.nudge { animation: none !important; }
+  .ghost-dot, .ghost-trail, .coach-pill.nudge { animation: none !important; }
+  .ghost { display: none; }
   .coach-pill { transition: none; }
 }
 .acct-tut { background: none; border: 1px solid #2c3038; color: var(--ivory); }

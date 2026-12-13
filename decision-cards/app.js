@@ -1695,13 +1695,15 @@ const TUT_CARD = {
 const ARROW = d => `<svg class="coach-arrow ${d}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d === 'left' ? 'M19 12H5M11 6l-6 6 6 6' : 'M5 12h14M13 6l6 6-6 6'}"/></svg>`;
 const TUT_STEPS = 4;   // accept, back, decline, send
 let coachEl = null;
-// The coach floats over the card: a glass pill (progress dots, the instruction, an arrow). No swipe animation.
+// The coach floats over the card: a glass pill (progress dots, the instruction, an arrow) and a blue touch point
+// that acts the swipe out twice per step. Both hide while a finger is on the card.
 function tutHint(text, dir, n = 0) {
   if (!coachEl) return;
   if (!text) { coachEl.classList.remove('on'); return; }
   const dots = Array.from({ length: TUT_STEPS }, (_, k) => `<i class="${k < n ? 'done' : k === n ? 'now' : ''}"></i>`).join('');
   coachEl.className = `coach on go-${dir}`;
   coachEl.innerHTML = `
+    <div class="ghost"><span class="ghost-trail"></span><span class="ghost-dot"></span></div>
     <div class="coach-pill"><div class="coach-dots">${dots}</div>
       <div class="coach-line">${dir === 'left' ? ARROW('left') : ''}<span>${text}</span>${dir === 'right' ? ARROW('right') : ''}</div></div>`;
   announce(text);
@@ -1778,6 +1780,9 @@ window.runTutorial = async function runTutorial() {
   let skip;
   const skipped = new Promise(r => { skip = r; });
   $('.tut-skip', bar).onclick = () => skip('skip');
+  const touch = on => coachEl?.classList.toggle('touching', on);
+  const down = () => touch(true), up = () => touch(false);
+  app.addEventListener('pointerdown', down); addEventListener('pointerup', up); addEventListener('pointercancel', up);
   try {
     const go = await Promise.race([skipped, tutIntro()]);
     if (go === 'skip') return;
@@ -1797,6 +1802,7 @@ window.runTutorial = async function runTutorial() {
     bar.remove();
     await Promise.race([skipped, tutOutro()]);
   } finally {
+    app.removeEventListener('pointerdown', down); removeEventListener('pointerup', up); removeEventListener('pointercancel', up);
     bar.remove(); coachEl.remove(); coachEl = null;
     table.querySelectorAll('.slot:not(.deck-slot)').forEach(el => el.remove());
     app.querySelectorAll('.tut-intro').forEach(el => el.remove());
@@ -1873,7 +1879,7 @@ setInterval(refreshDeck, 10000);
 // screen and "Reading your messages…" leave the deck locked but are idle, so they reload too. A phone app that was in
 // the background checks as soon as it's back, since its timers didn't run while it was away.
 async function checkBuild() {
-  if (S && (S.locked && !app.classList.contains('finished') || S.tutorial)) return;
+  if (!S || S.locked && !app.classList.contains('finished') || S.tutorial) return;   // !S: setup is still up
   try {
     const r = await fetch('/api/build', { cache: 'no-store' });
     const { build } = await r.json();
