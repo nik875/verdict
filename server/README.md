@@ -39,12 +39,6 @@ export AUTH_USERS_FILE=$PWD/users.htpasswd SESSION_SECRET=$(openssl rand -base64
 .venv/bin/python -m app --port 8765          # or: uvicorn app.api:app
 ```
 
-Live mode, sign-up (hosted server only; `app/signup.py`): with `SIGNUP=on`, `PUBLIC_URL` and `SMTP_HOST`,
-`SMTP_USER`, `SMTP_PASSWORD` (optional `SMTP_PORT`, default 587, `SMTP_FROM`, `SIGNUP_ALLOW`), the sign-in page offers
-"Create an account" and "Forgot password?". Both email a one-time link; it shows a random password once and activates
-the account (or replaces its password). Accounts are added to `AUTH_USERS_FILE`, named by their email address. The
-self-hosted install never sets `SIGNUP`, so its only account is the one `install.sh` makes.
-
 Live mode, connectors (`app/live/`; the one-time Slack and Google app setup is in `../BACKEND-PLAN.md` section 2):
 
 - `PUBLIC_URL`: the site's https origin, for the OAuth redirect URLs (`<PUBLIC_URL>/auth/google/callback`,

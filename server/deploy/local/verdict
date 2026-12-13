@@ -5,7 +5,9 @@
 #   verdict logs [server|tunnel]   follow a log (default: server)
 #   verdict restart
 #   verdict set KEY=value ...      change settings (verdict.env), restart, check
-#   verdict check                  the readiness check (what's set up, what's missing)
+#   verdict set -                  the same, reading KEY=value lines from stdin (keeps secrets off the command line)
+#   verdict has KEY                exit 0 if that setting has a value (prints nothing)
+#   verdict check [--claude] [--json]   the readiness check; --claude makes one real call to Claude, --json for agents
 #   verdict add-user NAME          a sign-in account; prints its password once
 #   verdict update [REF]           install another release (default: main); `verdict rollback` puts the last one back
 #   verdict url                    the public address (for TUNNEL=quick, the current trycloudflare one)
@@ -42,7 +44,7 @@ url() {
   fi
 }
 
-check() { (set -a; . "$ENV"; set +a; cd "$VH/app/server" && "$VH/venv/bin/python" -m app.live.check); }
+check() { (set -a; . "$ENV"; set +a; cd "$VH/app/server" && "$VH/venv/bin/python" -m app.live.check "$@"); }
 
 cmd=${1:-status}; shift || true
 case $cmd in
@@ -59,7 +61,9 @@ case $cmd in
   logs) tail -n 50 -f "$VH/logs/${1:-server}.log" ;;
   restart) svc restart server; svc restart tunnel; echo restarted ;;
   set)
-    [ $# -gt 0 ] || { echo 'usage: verdict set KEY=value ...' >&2; exit 2; }
+    [ $# -gt 0 ] || { echo 'usage: verdict set KEY=value ... (or - to read them from stdin)' >&2; exit 2; }
+    if [ "$*" = - ]; then set --; while IFS= read -r kv; do [ -n "$kv" ] && set -- "$@" "$kv"; done; fi
+    [ $# -gt 0 ] || { echo 'nothing to set' >&2; exit 2; }
     tunnel=0
     for kv in "$@"; do
       k=${kv%%=*}; [[ "$kv" == *=* && "$k" =~ ^[A-Z_][A-Z0-9_]*$ ]] || { echo "not KEY=value: $kv" >&2; exit 2; }
@@ -69,7 +73,8 @@ case $cmd in
     done
     svc restart server; [ $tunnel = 1 ] && svc restart tunnel
     sleep 3; check || true ;;
-  check) check ;;
+  check) check "$@" ;;
+  has) [ -n "$(get "${1:?usage: verdict has KEY}")" ] ;;
   add-user)
     n=${1:?usage: verdict add-user NAME}
     grep -q "^$n:" "$VH/users.htpasswd" && { echo "$n already has an account" >&2; exit 1; }
@@ -88,5 +93,5 @@ case $cmd in
     [ "$OS" = Darwin ] || systemctl --user daemon-reload
     if [ "${1:-}" = --data ]; then rm -rf "$VH"; echo "removed Verdict and its data"
     else echo "services removed; the data is still in $VH (verdict uninstall --data removes it)"; fi ;;
-  *) sed -n '2,15p' "$0"; exit 2 ;;
+  *) sed -n '2,17p' "$0"; exit 2 ;;
 esac

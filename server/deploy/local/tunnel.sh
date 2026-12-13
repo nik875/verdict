@@ -7,7 +7,13 @@
 #   CF_API_TOKEN=… CF_ACCOUNT_ID=… server/deploy/local/tunnel.sh <hostname> <email>[,<email>…]
 #
 # The API token needs: Account › Cloudflare Tunnel › Edit, Account › Access: Apps and Policies › Edit,
-# Zone › DNS › Edit (for the hostname's zone). The zone is the hostname's last two labels unless CF_ZONE says otherwise.
+# Account › Access: Organizations, Identity Providers, and Groups › Read, Zone › DNS › Edit (for the hostname's zone).
+# The zone is the hostname's last two labels unless CF_ZONE says otherwise. Zero Trust must be set up on the account
+# once (dashboard › Zero Trust: a team name and the Free plan); Access then signs people in with a one-time code by
+# email.
+#
+# Exit status: 0 done; 1 failed; 2 waiting on a human (the token can't do something, or Zero Trust isn't set up), with
+# a line starting "WAITING ON A HUMAN:" that says what to do.
 #
 # What Access does: every request to <hostname> must carry a Cloudflare sign-in (a one-time code sent to an allowed
 # address, valid 30 days on that device), except /slack/events, which Slack calls itself and which proves itself with
@@ -27,7 +33,12 @@ acct, tok = os.environ['CF_ACCOUNT_ID'], os.environ['CF_API_TOKEN']
 name = 'verdict-' + host.replace('.', '-')
 
 
-def cf(method, path, body=None):
+def human(msg):
+    print(f'WAITING ON A HUMAN: {msg}', file=sys.stderr)
+    sys.exit(2)
+
+
+def cf(method, path, body=None, need=None):
     req = urllib.request.Request('https://api.cloudflare.com/client/v4' + path, method=method,
                                  data=None if body is None else json.dumps(body).encode(),
                                  headers={'Authorization': f'Bearer {tok}', 'Content-Type': 'application/json'})
@@ -37,13 +48,21 @@ def cf(method, path, body=None):
     except urllib.error.HTTPError as e:
         out = json.load(e)
     if not out.get('success'):
+        if need:   # a refusal here means the token or the account isn't ready, not that something broke
+            human(f'{need} (Cloudflare said: {out.get("errors")})')
         sys.exit(f'Cloudflare {method} {path}: {out.get("errors")}')
     return out['result']
 
 
-zones = cf('GET', f'/zones?name={zone}')
+cf('GET', '/user/tokens/verify', need='CF_API_TOKEN is not a valid, active API token')
+cf('GET', f'/accounts/{acct}/cfd_tunnel?per_page=1', need='the API token needs Account › Cloudflare Tunnel › Edit '
+   '(or CF_ACCOUNT_ID is wrong)')
+cf('GET', f'/accounts/{acct}/access/organizations', need='Cloudflare Access is not ready: set up Zero Trust on the '
+   'account once (dashboard › Zero Trust: pick a team name and the Free plan), and give the API token Account › '
+   'Access: Organizations, Identity Providers, and Groups › Read and Access: Apps and Policies › Edit')
+zones = cf('GET', f'/zones?name={zone}', need=f'the API token needs Zone › DNS › Edit on {zone}')
 if not zones:
-    sys.exit(f'zone {zone} not found for this token (set CF_ZONE)')
+    human(f'the API token can\'t see the zone {zone}: give it Zone › DNS › Edit on that zone (or set CF_ZONE)')
 zid = zones[0]['id']
 
 # the tunnel (configured on Cloudflare, so the computer needs only its token)
@@ -64,7 +83,8 @@ else:
 print(f'dns      {host} -> {target}', file=sys.stderr)
 
 # Access: the allowed addresses for the site, and a bypass for Slack's webhook (more specific path wins)
-apps = {a['domain']: a for a in cf('GET', f'/accounts/{acct}/access/apps')}
+apps = {a['domain']: a for a in cf('GET', f'/accounts/{acct}/access/apps',
+                                     need='the API token needs Account › Access: Apps and Policies › Edit')}
 
 
 def app(domain, label, decision, include):

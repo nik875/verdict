@@ -3,7 +3,10 @@ line, what works and what to fix. It hands Google a made-up code and Slack a mad
 each answers "bad code/token" for a valid client and "bad client" otherwise, so the keys are checked without anyone
 signing in.
 
-    python -m app.live.check                       check the environment; exit 1 if anything required is missing
+    python -m app.live.check [--claude] [--json]   check the environment; exit 1 if anything required is missing.
+                                                   --claude also makes one real `claude -p` call, the way the server
+                                                   does (proves the sign-in works for this user); --json prints
+                                                   {"ready": bool, "checks": [{"state", "what", "detail"}]}
     python -m app.live.check slack-manifest URL [user|bot]
                                                    the Slack app manifest for the site at URL (paste it into
                                                    api.slack.com/apps -> Create New App -> From a manifest); bot is
@@ -68,7 +71,19 @@ def check_slack(cid: str, secret: str, redirect: str, http: httpx.Client) -> tup
     return False, f'unexpected answer from Slack: {r}'
 
 
-def run(env=os.environ, http: httpx.Client | None = None, out=print) -> bool:
+def check_claude_call(binary: str) -> tuple[bool, str]:
+    """One tiny structured call through the server's own client (same flags, same lockdown)."""
+    from ..claude_cli import ClaudeCLI
+    try:
+        out = ClaudeCLI(binary, timeout=120, retries=1).call(
+            'Answer the question.', 'Is 2 + 2 equal to 4?',
+            {'type': 'object', 'properties': {'yes': {'type': 'boolean'}}, 'required': ['yes']}, model='haiku')
+    except Exception as e:  # noqa: BLE001 - any failure is the answer
+        return False, f'a test call failed: {str(e)[:200]} (sign Claude Code in as this user, or set CLAUDE_CODE_OAUTH_TOKEN)'
+    return (True, 'a test call answered') if out.get('yes') is True else (False, f'odd answer to a test call: {out}')
+
+
+def run(env=os.environ, http: httpx.Client | None = None, out=print, claude_call: bool = False) -> bool:
     http = http or httpx.Client(timeout=20)
     ok = True
 
@@ -97,14 +112,6 @@ def run(env=os.environ, http: httpx.Client | None = None, out=print) -> bool:
     else:
         n = sum(1 for x in open(users) if x.strip() and not x.startswith('#'))
         line('ok' if n else 'FAIL', 'sign-in', f'{n} account(s) in {users}')
-
-    from ..signup import enabled as signup_enabled
-    on, why = signup_enabled(env)
-    if on:
-        line('ok', 'sign-up', f"on: mail via {env['SMTP_HOST']}"
-             + (f", only {env['SIGNUP_ALLOW']}" if env.get('SIGNUP_ALLOW') else ', open to any address'))
-    else:
-        line('ok' if why == 'off' else 'FAIL', 'sign-up', why)
 
     def oauth(name: str, cid_var: str, secret_var: str, fn, provider: str):
         cid, sec = env.get(cid_var), env.get(secret_var)
@@ -152,7 +159,10 @@ def run(env=os.environ, http: httpx.Client | None = None, out=print) -> bool:
         else:
             v = subprocess.run([claude, '--version'], capture_output=True, text=True, timeout=30).stdout.strip()
             line('ok', 'Claude Code', f'{claude} {v}')
-            if not env.get('CLAUDE_CODE_OAUTH_TOKEN') and not env.get('ANTHROPIC_API_KEY'):
+            if claude_call:
+                good, why = check_claude_call(claude)
+                line('ok' if good else 'FAIL', 'Claude sign-in', why)
+            elif not env.get('CLAUDE_CODE_OAUTH_TOKEN') and not env.get('ANTHROPIC_API_KEY'):
                 line('warn', 'Claude sign-in', 'no CLAUDE_CODE_OAUTH_TOKEN: works only if this user ran `claude` '
                      'and signed in')
     line('ok' if env.get('OPENAI_API_KEY') else 'warn', 'OPENAI_API_KEY',
@@ -167,10 +177,17 @@ def main(argv: list[str]) -> int:
         send = argv[2] if len(argv) == 3 else (os.environ.get('SLACK_SEND') or 'user')
         print(json.dumps(slack_manifest(argv[1], send), indent=2))
         return 0
-    if argv:
+    if set(argv) - {'--claude', '--json'}:
         sys.exit(__doc__)
-    good = run()
-    print('ready' if good else 'not ready: fix the FAIL lines above')
+    as_json, rows = '--json' in argv, []
+
+    def collect(text: str):
+        rows.append({'state': text[:5].strip(), 'what': text[6:28].strip(), 'detail': text[29:]})
+    good = run(out=collect if as_json else print, claude_call='--claude' in argv)
+    if as_json:
+        print(json.dumps({'ready': good, 'checks': rows}, indent=1))
+    else:
+        print('ready' if good else 'not ready: fix the FAIL lines above')
     return 0 if good else 1
 
 

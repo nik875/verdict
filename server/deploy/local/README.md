@@ -10,6 +10,7 @@ The trade-off: it works only while the Mac is awake and online. The installer ke
 
 | File | What it is |
 |---|---|
+| `setup.sh` | **The whole setup in one command**, from the operator's computer: tunnel, Access, install over ssh, Slack app, checks. For agents: [AGENTS.md](AGENTS.md) |
 | `install.sh` | Install or update, run on the Mac as its user (no sudo). Also runs on Linux (systemd user services) for testing in a VM |
 | `verdict` | The command it installs: `status`, `logs`, `set KEY=value`, `check`, `add-user`, `update [ref]`, `rollback`, `url`, `uninstall` |
 | `run-server`, `run-tunnel` | What the services run |
@@ -25,6 +26,9 @@ Everything goes in `~/Library/Application Support/Verdict` (code, data, settings
 `~/Library/LaunchAgents/com.verdict.{server,tunnel,awake}.plist`. The server listens on `127.0.0.1:8765` only.
 
 ## Setup
+
+The quick way is `setup.sh` with a settings file; [AGENTS.md](AGENTS.md) has the full runbook. These are the same steps
+done by hand:
 
 1. **The tunnel** (on any machine, with a Cloudflare API token for the zone; scopes listed in `tunnel.sh`):
 

@@ -7,6 +7,5 @@ cryptography>=42    # OAuth tokens encrypted at rest (app/live/vault.py)
 bcrypt>=4.1
 itsdangerous>=2.1
 python-multipart>=0.0.9
-email-validator>=2.1   # sign-up addresses (app/signup.py)
 # tests
 pytest>=8
