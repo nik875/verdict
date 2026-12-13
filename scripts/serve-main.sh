@@ -3,6 +3,7 @@
 #
 #   scripts/serve-main.sh start    detach a supervisor (safe to re-run; one instance only)
 #   scripts/serve-main.sh stop     stop the supervisor and its server
+#   scripts/serve-main.sh restart  stop, then start (picks up a new DEV= setting)
 #   scripts/serve-main.sh status   what is running, at which commit
 #   scripts/serve-main.sh logs     follow the log
 #
@@ -17,6 +18,7 @@ SERVE_HOME=${SERVE_HOME:-$HOME/.local/share/verdict-serve-main}
 PORT=${PORT:-8787}
 HOST=${HOST:-0.0.0.0}
 POLL=${POLL:-15}
+DEV=${DEV:-1}    # dev mode (sim panel, no sign-in) until the user says otherwise; DEV=0 scripts/serve-main.sh restart for live
 REPO=${REPO:-$(cd "$(git -C "$(dirname "$0")" rev-parse --git-common-dir)/.." && pwd)}
 
 CHECKOUT=$SERVE_HOME/checkout
@@ -37,7 +39,7 @@ cmd_start() {
   mkdir -p "$SERVE_HOME"
   if p=$(supervisor_pid); then echo "serve-main: already running (pid $p)"; return 0; fi
   cp "$0" "$SELF"
-  REPO=$REPO setsid nohup bash "$SELF" _run >> "$LOG" 2>&1 < /dev/null &
+  REPO=$REPO DEV=$DEV setsid nohup bash "$SELF" _run >> "$LOG" 2>&1 < /dev/null &
   sleep 1
   echo "serve-main: started; origin/main on http://localhost:$PORT  (log: $LOG)"
 }
@@ -55,7 +57,7 @@ cmd_stop() {
 cmd_status() {
   if p=$(supervisor_pid); then
     echo "supervisor: pid $p"
-    echo "serving:    $(cat "$SERVE_HOME/serving.sha" 2>/dev/null || echo '?')  on :$PORT"
+    echo "serving:    $(cat "$SERVE_HOME/serving.sha" 2>/dev/null || echo '?')  on :$PORT  ($(cat "$SERVE_HOME/serving.mode" 2>/dev/null))"
     echo "origin/main: $(git -C "$REPO" rev-parse --short origin/main)"
   else
     echo "serve-main: not running"
@@ -108,13 +110,14 @@ start_server() {
   [ -f "$REPO/OPENAI_API_KEY.txt" ] && key=$(tr -d '[:space:]' < "$REPO/OPENAI_API_KEY.txt")
   (
     cd "$CHECKOUT/server" || exit 1
-    export AUTH=off PUSH=off LLM=claude
+    export AUTH=off PUSH=off LLM=claude DEV=$DEV
     export HACKATHON_DATA=$REPO/data HACKATHON_PRIVATE=$REPO/private
     [ -n "$key" ] && export OPENAI_API_KEY=$key
     exec "$VENV/bin/python" -m uvicorn app.api:app --host "$HOST" --port "$PORT"
   ) >> "$LOG" 2>&1 &
   SERVER_PID=$!
   echo "$sha" > "$SERVE_HOME/serving.sha"
+  echo "DEV=$DEV" > "$SERVE_HOME/serving.mode"
   log "serving origin/main $sha (server pid $SERVER_PID)"
 }
 
@@ -139,6 +142,11 @@ run() {
         log "origin/main is now $target (was ${current:-nothing}); restarting"
         stop_server
         git -C "$CHECKOUT" checkout -q --detach -f FETCH_HEAD && git -C "$CHECKOUT" clean -qfd
+        if [ -f "$CHECKOUT/scripts/serve-main.sh" ] && ! cmp -s "$CHECKOUT/scripts/serve-main.sh" "$SELF"; then
+          log "serve-main.sh changed on main; re-executing the new supervisor"
+          cp "$CHECKOUT/scripts/serve-main.sh" "$SELF"
+          exec bash "$SELF" _run
+        fi
         start_server "$target" && current=$target
       fi
     else
@@ -156,8 +164,9 @@ run() {
 case "${1:-}" in
   start) cmd_start ;;
   stop) cmd_stop ;;
+  restart) cmd_stop; sleep 2; cmd_start ;;
   status) cmd_status ;;
   logs) exec tail -n 50 -f "$LOG" ;;
   _run) run ;;
-  *) sed -n '2,8p' "$0"; exit 2 ;;
+  *) sed -n '2,9p' "$0"; exit 2 ;;
 esac
