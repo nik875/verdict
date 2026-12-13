@@ -142,7 +142,8 @@ run() {
         log "origin/main is now $target (was ${current:-nothing}); restarting"
         stop_server
         git -C "$CHECKOUT" checkout -q --detach -f FETCH_HEAD && git -C "$CHECKOUT" clean -qfd
-        if [ -f "$CHECKOUT/scripts/serve-main.sh" ] && ! cmp -s "$CHECKOUT/scripts/serve-main.sh" "$SELF"; then
+        if [ -f "$CHECKOUT/scripts/serve-main.sh" ] &&
+           [ "$(sha256sum < "$CHECKOUT/scripts/serve-main.sh")" != "$(sha256sum < "$SELF")" ]; then
           log "serve-main.sh changed on main; re-executing the new supervisor"
           cp "$CHECKOUT/scripts/serve-main.sh" "$SELF"
           exec bash "$SELF" _run
