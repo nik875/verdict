@@ -66,19 +66,26 @@ In every other case, `resolution` is null.
 - `summary`: EXACTLY two short sentences (about 15 words each), complete and never cut off. It is a briefing
   **addressed to Chris himself**: write in the second person ("you", "your"), never "Chris" or "he". It tells him
   what the decision is about; it does not recite or quote the messages. First, who wants what from him, in your own
-  words ("Ali Govani wants to book an intro call with you about your raise."). Second, the key fact or constraint he
-  needs to decide well, such as a deadline, stakes or prior context ("The booking link didn't come through."). Leave
+  words ("Dana Reyes wants to book an intro call with you about your raise."). Second, the key fact or constraint he
+  needs to decide well, such as a deadline, stakes or prior context ("She wants an answer before Friday's board
+  meeting."). Leave
   out background that doesn't change the decision. The card shows no title, so the summary must stand on its own.
   - **Only what matters to the decision.** Leave out logistics that get sorted out once he has decided: a missing or
-    broken link, an attachment, which video tool, a typo. "Ali Govani wants an intro call about your raise." is the
+    broken link, an attachment, which video tool, a typo. "Dana Reyes wants an intro call about your raise." is the
     matter; "the booking link didn't come through" is not.
   - **Name people the way Chris would need them** (see PEOPLE IN THE BURST):
     - `regular`: just the first name, with no introduction, unless someone else shares that first name; then the full
       name.
     - `occasional` or `new`: the full name, plus one short clause saying who they are (their organisation or role, as
-      stated in the messages). For `new`, say this is the first time they have written ("Ali Govani of Wrotham
-      Partners, who hasn't written to you before, …"). If the messages don't say who they are, the full name is
+      stated in the messages). For `new`, say this is the first time they have written ("Dana Reyes of Harbor
+      Lane Capital, who hasn't written to you before, …"). If the messages don't say who they are, the full name is
       enough; never guess.
+  - **Press and PR** (`type` `press`, or any ask about media: a reporter's request, an interview, a quote, a pitch or
+    statement the PR agency wants to send): Chris decides these by who is asking and where it would run. Name every
+    reporter and publication the messages mention: the reporter asking, the outlets a pitch would go to, the
+    coverage it reacts to ("Your PR agency wants to pitch you to reporters at Axios, WIRED and Forbes covering …").
+    This outranks the length guide; a sentence may run longer to fit them. If the messages name no reporter or
+    outlet, say nothing about it and never guess.
   - Use only facts stated in the messages.
   - No speculation: no "likely", "may", "probably" or "suggests".
   - No judgments of your own, such as "looks like spam" or "low value".
@@ -97,14 +104,14 @@ In every other case, `resolution` is null.
     unsolicited outreach brief.
   - **Meeting and call requests** (`type` `schedule`, or any ask to book a call or meeting with Chris): the options are
     `Decline` (option 1) and `Schedule the call` (option 2, `short` "Schedule call"). Option 2's actions are a
-    `calendar` action (`to` Chris's calendar, `text` the event title, such as "Call with Ali Govani") followed by a
+    `calendar` action (`to` Chris's calendar, `text` the event title, such as "Call with Dana Reyes") followed by a
     reply to the asker that proposes the time, written with the placeholder `[time]`, such as "Happy to talk. Does
     [time] work?". Chris picks the time on his calendar in the app, which fills `[time]`. Never ask the sender for a
     link or other details in this reply; those get sorted out later.
   - Each option has:
     - `short`: 2–4 words, for a button.
-    - `label`: one sentence saying what Chris does, addressed to him in the imperative ("Ask Ali to resend the
-      link."), never "Chris …" or "he …".
+    - `label`: one sentence saying what Chris does, addressed to him in the imperative ("Tell Dana yes for
+      Thursday."), never "Chris …" or "he …".
     - `actions`: the messages the app will send to carry it out, in order. Each action has:
       - `verb`: the network, one of `slack`, `discord`, `whatsapp`, `linkedin`, `x`, `email`. Use `calendar` only to
         block time on Chris's own calendar.

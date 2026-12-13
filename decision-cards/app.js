@@ -81,6 +81,9 @@ const X_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke
 const OUT_SVG = '<svg class="out" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 5h5v5M19 5l-8 8M17 14v4a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1h4"/></svg>';
 const BELL_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/></svg>';
 // Open thread is greyed out until it's built with the backend (APP-SPEC "Open thread"). Set true to enable it.
+// TODO (asked for, not built yet): the "From X via Slack" line is to be a real button that opens the Slack app on
+// that exact thread in the live version, via the message's permalink (deep link into the app on a phone). See
+// decision-cards/README.md "Not built yet".
 const OPEN_THREAD_ON = false;
 function frontHTML(d) {
   return `${corners(d)}

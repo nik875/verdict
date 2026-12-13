@@ -75,7 +75,7 @@ def first_name(name: str) -> str:
 def people_line(db, name: str, before_ts: str) -> str:
     """How well Chris knows a sender, from the message store alone: `new` (nothing earlier on record), `regular` (they
     have written before in conversations Chris also writes in, PEOPLE_REGULAR_N times or more) or `occasional`. Also
-    names everyone else on record with the same first name, so the card never says just "Ali" when there are two."""
+    names everyone else on record with the same first name, so the card never says just "Dana" when there are two."""
     r = db.one('SELECT COUNT(*) n, MIN(ts) first, COUNT(DISTINCT conv_id) convs FROM messages WHERE sender=? AND ts<?',
                (name, before_ts))
     shared = db.one('SELECT COUNT(DISTINCT m.conv_id) n FROM messages m WHERE m.sender=? AND m.ts<? AND EXISTS '

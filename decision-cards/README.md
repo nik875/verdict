@@ -75,6 +75,13 @@ prints. HTTPS is needed for the mic, notifications and "Add to Home Screen".
 - `sw.js`: pass-through worker (makes the app installable, never serves a saved copy), plus push and notification-tap handlers.
 - `manifest.webmanifest`, `icon.svg`: the PWA manifest and icon.
 
+## Not built yet
+
+- **Open the thread from the card.** The "From X via Slack" line on the front of a card should be a real button that
+  opens the Slack app on that exact thread, in the live version. Most of it is in place: the button calls
+  `openThread`, and the server sends each card's message permalink as `source.open_url`. It is switched off with
+  `OPEN_THREAD_ON` in `app.js` until live mode gives real permalinks that open in the app on the phone.
+
 ## If the phone shows an old build
 
 The service worker fetches every file with `cache: 'no-cache'`, and the page reloads itself once when a new worker
