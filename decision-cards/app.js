@@ -1218,7 +1218,7 @@ function finish() {
   const canPush = 'Notification' in window && 'serviceWorker' in navigator && 'PushManager' in window && Notification.permission !== 'granted';
   const outcome = r => r.kind === 'self' ? 'Dismissed · left unread for you' : r.kind === 'undone' ? 'Undone · back in your deck' : r.chosen.title;
   const end = document.createElement('section');
-  end.className = 'end';
+  end.className = rs.length ? 'end' : 'end empty';
   end.innerHTML = `
     <div class="done-mark">
       <svg viewBox="0 0 120 120" aria-hidden="true">
@@ -1226,17 +1226,17 @@ function finish() {
         <path class="dm-check" d="M40 61.5 54 75 81 46"/>
       </svg>
     </div>
-    <h2 class="end-title">${rs.length ? 'You’re done for now' : 'Looks like you’re caught up!'}</h2>
+    <h2 class="end-title">${rs.length ? 'You’re done for now' : 'Looks like you’re <span class="nowrap">caught up!</span>'}</h2>
     ${rs.length ? `<div class="end-stats">
       <div class="stat"><b>${decided.length}</b><span>decided</span></div>
       <div class="stat"><b>${msgs}</b><span>messages sent</span></div>
       ${PROCESSED != null ? `<div class="stat"><b>${PROCESSED.toLocaleString('en-US')}</b><span>messages processed</span></div>` : ''}
-    </div>` : '<p class="end-sub">New decisions show up here, and on your lock screen if notifications are on.</p>'}
+    </div>
     <div class="end-list">
       ${rs.map((r, i) => `<div class="end-row" style="animation-delay:${1.2 + i * 0.1}s">
           <div><h4>${esc(r.d.title)}</h4><p>${esc(outcome(r))}</p></div>
         </div>`).join('')}
-    </div>
+    </div>` : ''}
     ${canPush ? '<button class="again notify" type="button">Turn on notifications</button>' : ''}`;
   table.appendChild(end);
   $('.notify', end)?.addEventListener('click', e => enablePush(e.currentTarget));
