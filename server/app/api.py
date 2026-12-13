@@ -75,8 +75,9 @@ def create_app(sim: SimApp | None = None, ticker: bool = True, signing_secret: s
             if os.environ.get('PUSH', 'on') != 'off':
                 from .push import WebPushSender
                 sender = WebPushSender(str(DATA_DIR / 'vapid'))
+            from .claude_cli import from_env
             state['sim'] = SimApp(start, speed=float(os.environ.get('SIM_SPEED', '1')),
-                                  paused=os.environ.get('SIM_PAUSED') == '1', push_sender=sender)
+                                  paused=os.environ.get('SIM_PAUSED') == '1', push_sender=sender, llm=from_env())
         return state['sim']
 
     def loop():

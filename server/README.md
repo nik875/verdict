@@ -32,6 +32,10 @@ Environment variables:
 - `SIM_PAUSED=1`: the clock moves only through `POST /api/sim`.
 - `PUSH=off`: no Web Push. Otherwise VAPID keys are created in `data/vapid`.
 - `SLACK_SIGNING_SECRET`: checks signatures on `/slack/events`.
+- `LLM=claude`: frame, route and voice go to the real model through `claude -p` (`app/claude_cli.py`), the same call
+  `eval/llm.py` makes, using whatever Claude Code account the server user is signed in to. Install Claude Code and
+  sign in once first (`claude`, then `/login`; or `claude setup-token` and export `CLAUDE_CODE_OAUTH_TOKEN`).
+  `CLAUDE_BIN` overrides the binary path. Default is the stub.
 
 The database is in memory, and a restart replays from `SIM_START`.
 
@@ -63,5 +67,4 @@ The database is in memory, and a restart replays from `SIM_START`.
 
 ## Next, once the code is right
 
-Swap the stubs for a real Anthropic SDK adapter (same `call(system, user, schema, model)` interface), then for real Slack
-and Google clients behind `Connectors`.
+The model is done (`LLM=claude`). Next, real Slack and Google clients behind `Connectors`.
