@@ -378,8 +378,8 @@ const sideRy = (side, c) => side === 'open' ? (c && c.openRy) || 180 : (side ===
 const isSched = c => !!(c.later && c.later.mode === 'schedule');
 const backTo = c => (c.side === 'remind' && isSched(c) ? c.later.forSide : 'front');
 function intent(c, dir) {
-  // the tutorial's sample card goes one way: left, back, right, then send the right one
-  if (c.tut && ((c.side === 'front' && dir === 'right' && !c.tut.seenLeft) || (c.side === 'left' && dir === 'left'))) return 'push';
+  // the tutorial's sample card goes one way: right (accept), back, left (decline), then send the decline
+  if (c.tut && ((c.side === 'front' && dir === 'left' && !c.tut.seenRight) || (c.side === 'right' && dir === 'right'))) return 'push';
   // nothing to send from the open face: the way it was turned it only gives a little; the other way turns it back
   if (c.side === 'open') return Math.sign(c.openRy) === (dir === 'right' ? 1 : -1) ? 'push' : 'back';
   if (c.side === 'remind') return 'back';
@@ -1605,31 +1605,63 @@ const TUT_CARD = {
   source: { ch: 'slack', from: 'Sam (sample)', time: '9:41 AM' },
   summary: 'Sam asks if Thursday’s vendor demo can move to Friday morning. You’re free Friday at 10.',
   options: {
-    left: { short: 'Keep Thursday', title: 'Keep it on Thursday', summary: '',
+    left: { short: 'Decline', title: 'Keep it on Thursday', summary: '',
       actions: [{ ch: 'slack', who: 'Sam (sample)', what: 'Let’s keep Thursday. That slot still works best for me.' }] },
-    right: { short: 'Move to Friday', title: 'Move it to Friday at 10', summary: '',
+    right: { short: 'Accept', title: 'Move it to Friday at 10', summary: '',
       actions: [{ ch: 'slack', who: 'Sam (sample)', what: 'Friday at 10 works. Go ahead and move it.' }] },
   },
 };
-const ARROW = d => `<svg class="coach-arrow ${d}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d === 'left' ? 'M19 12H5M11 6l-6 6 6 6' : 'M5 12h14M13 6l6 6-6 6'}"/></svg>`;
+const ARROW = d => `<svg class="coach-arrow ${d}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d === 'left' ? 'M19 12H5M11 6l-6 6 6 6' : 'M5 12h14M13 6l6 6-6 6'}"/></svg>`;
+const TUT_STEPS = 4;   // accept, back, decline, send
 let coachEl = null;
-function tutHint(text, dir) {
+// The coach floats over the card: a glass pill (progress dots, the instruction, a bouncing arrow) and a ghost finger
+// that acts the swipe out on a loop. Both hide while a finger is on the card.
+function tutHint(text, dir, n = 0) {
   if (!coachEl) return;
   if (!text) { coachEl.classList.remove('on'); return; }
-  coachEl.innerHTML = `${dir === 'left' ? ARROW('left') : ''}<span>${text}</span>${dir === 'right' ? ARROW('right') : ''}`;
-  coachEl.classList.remove('on'); void coachEl.offsetWidth; coachEl.classList.add('on');
+  const dots = Array.from({ length: TUT_STEPS }, (_, k) => `<i class="${k < n ? 'done' : k === n ? 'now' : ''}"></i>`).join('');
+  coachEl.className = `coach on go-${dir}`;
+  coachEl.innerHTML = `
+    <div class="ghost"><span class="ghost-trail"></span><span class="ghost-dot"></span></div>
+    <div class="coach-pill"><div class="coach-dots">${dots}</div>
+      <div class="coach-line">${dir === 'left' ? ARROW('left') : ''}<span>${text}</span>${dir === 'right' ? ARROW('right') : ''}</div></div>`;
   announce(text);
 }
-// what to do next, from the face that's up
+// what to do next, from the face that's up; every step after the first lands with a little sparkle
 function tutStep(c) {
-  if (c.side === 'left') c.tut.seenLeft = true;
-  if (c.side === 'left') tutHint('That’s the first suggestion. Swipe right to go back.', 'right');
-  else if (c.side === 'right') tutHint('The second suggestion. Swipe right again to accept it.', 'right');
-  else if (c.tut.seenLeft) tutHint('Now swipe right to see the second suggestion.', 'right');
-  else tutHint('Swipe left to see the first suggestion.', 'left');
+  const first = c.tut.n == null;
+  if (c.side === 'right') c.tut.seenRight = true;
+  const [n, text, dir] = c.side === 'right' ? [1, 'That’s <b>accept</b>. Swipe left to go back.', 'left']
+    : c.side === 'left' ? [3, 'That’s <b>decline</b>. Swipe left again to send it.', 'left']
+    : c.tut.seenRight ? [2, 'Now swipe <b>left</b> to decline.', 'left']
+    : [0, 'Swipe <b>right</b> to accept.', 'right'];
+  c.tut.n = n; c.tut.dir = dir;
+  if (!first) {
+    const r = c.wrap.getBoundingClientRect(), a = app.getBoundingClientRect();
+    burst(r.left - a.left + r.width / 2, r.top - a.top + r.height * 0.42, 22, 0.85);
+    buzz(10);
+  }
+  tutHint(text, dir, n);
+  tutPeek(c);
+}
+// once the hint is up and nothing is happening, the card leans the way to swipe
+async function tutPeek(c) {
+  const n = c.tut.n;
+  await wait(1100);
+  if (REDUCED || c.tut.n !== n || c.busy || c.dragging || S.locked || !c.slot.isConnected) return;
+  const sgn = c.tut.dir === 'right' ? 1 : -1, base = sideRy(c.side, c);
+  c.busy = true; c.teaching = true;
+  const throwing = intent(c, c.tut.dir) === 'throw';
+  const steps = throwing
+    ? [{ ry: base, wrap: [sgn * 28, -4, sgn * 3, 1], ms: 360, ease: 'inOut' }, { ry: base, wrap: [0, 0, 0, 1], ms: 520, ease: 'spring' }]
+    : [{ ry: base + sgn * 22, wrap: [sgn * 10, 0, 0, 1], ms: 380, ease: 'inOut' }, { ry: base, wrap: [0, 0, 0, 1], ms: 560, ease: 'spring' }];
+  for (const st of steps) { if (!c.teaching) return; await animate(c, st); }
+  if (c.teaching) { c.teaching = false; c.busy = false; }
 }
 function tutNudge() {
-  coachEl?.classList.remove('nudge'); void coachEl?.offsetWidth; coachEl?.classList.add('nudge');
+  const pill = coachEl?.querySelector('.coach-pill');
+  pill?.classList.remove('nudge'); void pill?.offsetWidth; pill?.classList.add('nudge');
+  buzz([8, 40, 8]);
 }
 function tutScreen(html, button) {
   const el = document.createElement('section');
@@ -1686,6 +1718,9 @@ window.runTutorial = async function runTutorial({ setup = false } = {}) {
   let skip;
   const skipped = new Promise(r => { skip = r; });
   $('.tut-skip', bar).onclick = () => skip('skip');
+  const touch = on => coachEl?.classList.toggle('touching', on);
+  const down = () => touch(true), up = () => touch(false);
+  app.addEventListener('pointerdown', down); addEventListener('pointerup', up); addEventListener('pointercancel', up);
   try {
     const go = await Promise.race([skipped, tutIntro()]);
     if (go === 'skip') return;
@@ -1693,7 +1728,7 @@ window.runTutorial = async function runTutorial({ setup = false } = {}) {
     c.slot.classList.add('tut');
     S.active = c;
     let done;
-    c.tut = { seenLeft: false, done: () => done('done') };
+    c.tut = { seenRight: false, done: () => done('done') };
     const finished = new Promise(r => { done = r; });
     setWrap(c, 0, 6, 0, 0.985);
     await nextFrame();
@@ -1705,9 +1740,10 @@ window.runTutorial = async function runTutorial({ setup = false } = {}) {
     bar.remove();
     await Promise.race([skipped, tutScreen(`
       <h1>That’s it</h1>
-      <p class="setup-lede">Swipe to see a suggestion, swipe the same way again to accept it, or the other way to go back. On a real card, accepting sends the replies. You get a few seconds to undo.</p>
+      <p class="setup-lede">Right to accept, left to decline. Swipe the same way again to send, or the other way to go back. You get a few seconds to undo.</p>
       <p class="setup-lede">${setup ? 'Your first cards are being prepared from your recent messages.' : 'Nothing was sent: this was the tutorial.'}</p>`, setup ? 'Continue' : 'Go to my cards')]);
   } finally {
+    app.removeEventListener('pointerdown', down); removeEventListener('pointerup', up); removeEventListener('pointercancel', up);
     bar.remove(); coachEl.remove(); coachEl = null;
     table.querySelectorAll('.slot:not(.deck-slot)').forEach(el => el.remove());
     app.querySelectorAll('.tut-screen, .tut-intro').forEach(el => el.remove());
