@@ -108,3 +108,20 @@ def test_conversations_open_with_two_people_opens_one_group_dm():
     r = s.call('chat.postMessage', channel=a, text='Abdul, please book it.')
     ev = [e for e in s.events_between(iso(START), iso(START + D.timedelta(seconds=1))) if e['event']['ts'] == r['ts']]
     assert ev and ev[0]['event']['channel_type'] == 'mpim'
+
+
+def test_chris_own_messages_after_install_never_arrive():
+    """In the simulation the user is Chris: his messages in the export after the install time are left out, his
+    earlier ones stay as context, and everyone else's still arrive."""
+    from app.stubs import history as H
+    ws = H.slack_workspaces()['slack:equistamp']
+    mine = [m for m in ws.messages if m.user == ws.chris]
+    cut = mine[len(mine) // 2].iso
+    clock = SimClock(parse(ws.messages[-1].iso), paused=True)
+    s = SlackStub('slack:equistamp', clock, cut)
+    seen = s._msgs()
+    assert not any(m.user == ws.chris and m.iso >= cut for m in seen)
+    assert any(m.user == ws.chris and m.iso < cut for m in seen)
+    assert len([m for m in seen if m.user != ws.chris]) == len([m for m in ws.messages if m.user != ws.chris])
+    g = GoogleStub(clock, cut)
+    assert not any(e.outbound and e.iso >= cut for e in g._all())

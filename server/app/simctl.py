@@ -44,7 +44,7 @@ INSTALL_HOUR = 18           # "installed that evening"
 EVENT_CAP_D = 7             # Next event gives up after a week of simulated time with no deck change
 _SLACK_STATE = ('posted', 'last_read', 'extra_channels', 'injected')
 _GOOGLE_STATE = ('sent', 'labels', 'app_events')
-_REASON = {'decided': 'Chris answered it himself', 'withdrawn': 'Nothing left for Chris', 'expired': 'Open 7 days',
+_REASON = {'decided': 'You decided it', 'withdrawn': 'Nothing left for Chris', 'expired': 'Open 7 days',
            'later': 'Later', 'dismissed': 'Dismissed'}
 
 
@@ -61,7 +61,9 @@ class SimControls:
         self.busy: str | None = None
         self.stack: list[dict] = []            # snapshots, oldest first
         self.log: list[dict] = []              # deck changes, for the panel
-        times = sorted({m.iso for ws in H.slack_workspaces().values() for m in ws.messages} | {e.iso for e in H.emails()})
+        # Chris's own messages never arrive during the simulation (the user is Chris), so they aren't events
+        times = sorted({m.iso for ws in H.slack_workspaces().values() for m in ws.messages if m.user != ws.chris}
+                       | {e.iso for e in H.emails() if not e.outbound})
         self.arrivals = times                  # every historical message time, for jumping ahead
         self.range = (local(parse(times[0])).date().isoformat(), local(parse(times[-1])).date().isoformat())
         self.gen = 0                           # look-ahead generation; a newer one cancels the older
@@ -80,7 +82,8 @@ class SimControls:
         threading.Thread(target=self._lookahead, args=(gen, snap, a), daemon=True).start()
 
     def _shadow(self, a: SimApp, snap: dict) -> 'SimControls':
-        shadow = SimApp(snap['now'], paused=True, llm=a.llm, install=False, jit=a.engine.pipeline.jit)
+        shadow = SimApp(snap['now'], paused=True, llm=a.llm, install=False, jit=a.engine.pipeline.jit,
+                        chris_from=a.chris_from)
         ctl = copy.copy(self)
         ctl.get_app, ctl.log, ctl.stack = (lambda: shadow), [], []
         ctl._restore(snap)

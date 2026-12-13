@@ -102,14 +102,17 @@ class SimApp:
     """Everything, wired to the historical stubs."""
 
     def __init__(self, start: D.datetime, db_path: str = ':memory:', speed: float = 1.0, paused: bool = True,
-                 llm=None, push_sender=None, install: bool = True, jit: int | None = None):
+                 llm=None, push_sender=None, install: bool = True, jit: int | None = None,
+                 chris_from: D.datetime | None = None):
         from .stubs.google_stub import GoogleStub
         from .stubs.llm_stub import StubLLM
         from .stubs.slack_stub import SlackStub
         self.clock = SimClock(start, speed=speed, paused=paused)
         self.db = DB(db_path)
-        self.slack = {acc: SlackStub(acc, self.clock) for acc in ('slack:equistamp', 'slack:maip')}
-        self.google = GoogleStub(self.clock)
+        # from the install on, the user is Chris: his own messages in the export after it never arrive
+        self.chris_from = chris_from or start
+        self.slack = {acc: SlackStub(acc, self.clock, iso(self.chris_from)) for acc in ('slack:equistamp', 'slack:maip')}
+        self.google = GoogleStub(self.clock, iso(self.chris_from))
         self.conn = Connectors(self.slack, self.google)
         self.llm = llm or StubLLM()
         self.push = Push(self.db, push_sender or RecordingSender(), self.clock)

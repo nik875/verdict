@@ -19,8 +19,10 @@ from . import history as H
 
 
 class GoogleStub:
-    def __init__(self, clock):
+    def __init__(self, clock, chris_from: str | None = None):
         self.clock = clock
+        # as in SlackStub: Chris's own sent mail from the export after the install time is left out
+        self._hist = [e for e in H.emails() if not (chris_from and e.outbound and e.iso >= chris_from)]
         self._lock = threading.RLock()
         self.sent: list[H.Email] = []
         self.labels: dict[str, set] = {}       # message id -> labels, once touched
@@ -35,7 +37,7 @@ class GoogleStub:
 
     # ---- Gmail ------------------------------------------------------------------------------------------------------
     def _all(self):
-        return sorted(H.emails() + self.sent, key=lambda e: (e.iso, e.id))
+        return sorted(self._hist + self.sent, key=lambda e: (e.iso, e.id))
 
     def _visible(self):
         now = self._now()

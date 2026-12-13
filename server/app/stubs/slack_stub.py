@@ -18,9 +18,13 @@ from . import history as H
 
 
 class SlackStub:
-    def __init__(self, account: str, clock):
+    def __init__(self, account: str, clock, chris_from: str | None = None):
+        """`chris_from`: the simulation's install time. Chris's own messages from the export after it are left out: in
+        the simulation the person using the app is Chris, so only what he does through the app happens."""
         self.ws: H.SlackWorkspace = H.slack_workspaces()[account]
         self.clock = clock
+        hist = self.ws.messages
+        self._hist = [m for m in hist if not (chris_from and m.user == self.ws.chris and m.iso >= chris_from)]
         self._lock = threading.RLock()
         self.posted: list[H.SlackMsg] = []         # messages the app sent
         self.last_read: dict[str, str] = {}        # channel -> ts
@@ -29,7 +33,7 @@ class SlackStub:
         self.injected: list[H.SlackMsg] = []       # sim-only messages added by tests or the demo script
 
     def _msgs(self):
-        return self.ws.messages + self.injected + self.posted
+        return self._hist + self.injected + self.posted
 
     # ---- plumbing ---------------------------------------------------------------------------------------------------
     @property
