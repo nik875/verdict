@@ -13,41 +13,7 @@
 <link rel="apple-touch-icon" href="/icon.svg">
 <link rel="stylesheet" href="/fonts.css">
 <style>
-  :root { --bg: #0c0d10; --field: #16181d; --line: #2c3038; --ivory: #fbf7ee; --muted: #9a9384; --gold: #c9a04a; --red: #e0675d; }
-  * { box-sizing: border-box; }
-  html, body { margin: 0; min-height: 100%; }
-  body {
-    min-height: 100dvh; display: grid; place-items: center; padding: 24px;
-    padding-top: max(24px, env(safe-area-inset-top)); padding-bottom: max(24px, env(safe-area-inset-bottom));
-    background: var(--bg); color: var(--ivory);
-    font-family: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased;
-  }
-  form { width: 100%; max-width: 340px; display: grid; gap: 14px; }
-  .mark { display: block; width: 56px; height: 56px; margin: 0 auto 4px; overflow: visible; fill: none; stroke-linecap: round; stroke-linejoin: round; stroke-width: 6; }
-  h1 { margin: 0 0 18px; font: 600 40px/1.1 "Fraunces", Georgia, serif; text-align: center; letter-spacing: -.01em; }
-  label { display: grid; gap: 6px; font-size: 13px; color: var(--muted); }
-  input {
-    width: 100%; padding: 14px 16px; border-radius: 12px; border: 1px solid var(--line);
-    background: var(--field); color: var(--ivory); font: 17px/1.2 inherit; font-family: inherit; outline: none;
-  }
-  input:focus { border-color: var(--gold); }
-  button {
-    margin-top: 8px; padding: 15px; border: 0; border-radius: 12px; background: var(--ivory); color: #1d1b18;
-    font: 600 17px/1 inherit; font-family: inherit; cursor: pointer;
-  }
-  button:active { opacity: .85; }
-  .error { margin: 0; color: var(--red); font-size: 14px; text-align: center; }
-  .error[hidden] { display: none; }
-  .field { display: grid; gap: 6px; }
-  .pw { position: relative; }
-  .pw input { padding-right: 76px; }
-  .pw input::-ms-reveal, .pw input::-ms-clear { display: none; }
-  .pw .show {
-    position: absolute; top: 50%; right: 6px; transform: translateY(-50%); margin: 0; padding: 9px 10px;
-    background: none; color: var(--muted); font: 500 14px/1 inherit; font-family: inherit; border-radius: 8px;
-  }
-  .pw .show:focus-visible { outline: 2px solid var(--gold); }
-</style>
+{{css}}</style>
 </head>
 <body>
 <form method="post" action="/login">
@@ -55,7 +21,7 @@
   <h1>Verdict</h1>
   <p class="error" role="alert" {{error_hidden}}>{{error}}</p>
   <input type="hidden" name="next" value="{{next}}">
-  <label>Username
+  <label>{{user_label}}
     <input name="username" value="{{username}}" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required autofocus>
   </label>
   <div class="field">
@@ -66,6 +32,7 @@
   </div>
   </div>
   <button type="submit">Sign in</button>
+  {{links}}
 </form>
 <script>
   const pw = document.getElementById('password'), show = document.querySelector('.show');
