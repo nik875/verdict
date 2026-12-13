@@ -15,6 +15,7 @@ from .. import ingest
 from ..connectors import Connectors
 from ..db import DB
 from ..engine import Engine
+from ..persona import Personal
 from ..push import Push, RecordingSender
 from ..timeutil import RealClock, iso
 from . import google_http
@@ -69,7 +70,7 @@ class LiveApp:
         self.db = DB(db_path)
         self.vault = Vault(self.db, load_key(data_dir))
         self.conn = Connectors()
-        self.llm = llm
+        self.llm = Personal(llm, self.owner_name)   # the prompts, rewritten for the name entered at setup
         self.push = Push(self.db, push_sender or RecordingSender(), self.clock)
         self.engine = Engine(self.db, self.conn, self.llm, self.push, self.clock, jit=jit, gmail_every_s=30)
         self.engine.inbox = collections.deque()
@@ -87,6 +88,12 @@ class LiveApp:
             except Exception as e:  # noqa: BLE001 - a revoked token shouldn't stop the server; setup shows it
                 print(f'connector {a["key"]} failed to start: {e}', file=sys.stderr, flush=True)
                 self.vault.mark_error(a['key'], str(e))
+
+    def owner_name(self) -> str | None:
+        return self.db.get('owner_name')
+
+    def set_owner_name(self, name: str):
+        self.db.put('owner_name', ' '.join(name.split())[:60])
 
     @property
     def google(self):
@@ -216,6 +223,7 @@ class LiveApp:
         rows = {a['key']: a for a in self.vault.list()}
         g = rows.get('google')
         return {
+            'name': self.owner_name(),
             'google': {'configured': self.config.google_ready, 'offered': not self.config.google_off, 'connected': bool(g and not g['error']),
                        'email': g['label'] if g else None, 'error': g['error'] if g else None,
                        'backfill': self.db.get('backfill:google')},

@@ -17,6 +17,12 @@
 .setup h1 { margin: 0; font: 600 34px/1.12 var(--sans); letter-spacing: -.01em; }
 .setup-lede { margin: 0 0 12px; font-size: 16px; line-height: 1.45; color: #b5ad9d; }
 
+.setup-name { display: grid; gap: 6px; margin: 0 0 6px; font-size: 14px; color: #9a9384; }
+.setup-name input {
+  min-height: 52px; padding: 12px 16px; border-radius: 14px; border: 1px solid #2c3038; background: #16181d;
+  color: var(--ivory); font: 16px var(--sans); outline: none;
+}
+.setup-name input:focus { border-color: #5a6270; }
 .conns { display: grid; gap: 10px; }
 .conn {
   display: flex; align-items: center; gap: 14px; min-height: 60px; padding: 12px 16px;

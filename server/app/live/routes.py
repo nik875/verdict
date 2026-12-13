@@ -51,6 +51,10 @@ class Step(BaseModel):
     step: str
 
 
+class Name(BaseModel):
+    name: str
+
+
 class Account(BaseModel):
     key: str   # google | slack:<team_id>
 
@@ -133,10 +137,20 @@ def install_live(api: FastAPI, get_app, app_for=None) -> None:
     def setup_step(body: Step, request: Request):
         if body.step not in STEPS:
             raise HTTPException(400, f'unknown step {body.step}')
+        if body.step == 'welcome' and not get_app().owner_name():
+            raise HTTPException(400, 'enter your name first')
         user = user_of(request)
         done = progress(user)
         done[body.step] = int(time.time())
         get_app().db.put(f'setup:{user}', done)
+        return setup_state(request)
+
+    @api.post('/api/setup/name')
+    def setup_name(body: Name, request: Request):
+        """The owner's name, entered on the welcome screen: the prompts are written for it (persona.py)."""
+        if not body.name.strip():
+            raise HTTPException(400, 'empty name')
+        get_app().set_owner_name(body.name)
         return setup_state(request)
 
     @api.post('/api/account/disconnect')
@@ -151,8 +165,11 @@ def install_live(api: FastAPI, get_app, app_for=None) -> None:
         cfg = get_app().config
         if not cfg.google_ready:
             return back('Google isn’t set up on this server yet')
+        # GOOGLE_LOGIN_HINT is one person's address: offered only to the account of the same name (chris@… to chris)
+        hint = cfg.google_login_hint
+        hint = hint if hint and hint.split('@')[0].lower() == (user_of(request) or '').lower() else None
         return RedirectResponse(google_http.auth_url(cfg.google_id, redirect_uri(request, 'google'),
-                                                     new_state(request, 'google'), cfg.google_login_hint), 303)
+                                                     new_state(request, 'google'), hint), 303)
 
     @api.get('/auth/google/callback')
     def google_callback(request: Request, code: str | None = None, state: str | None = None,

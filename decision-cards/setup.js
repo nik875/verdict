@@ -2,7 +2,8 @@
 /* Setup (SETUP-SPEC.md screens 2-4), production only. Runs before the deck is dealt, and resumes where the account left
    off: progress is kept on the server (/api/setup), so Safari and the installed app agree.
 
-     welcome        Connect Google, Connect Slack (then "Connect another workspace"), Continue
+     welcome        Your name (required: the cards are for messages to that name, persona.py), Connect Google,
+                    Connect Slack (then "Connect another workspace"), Continue
      install        how to Add to Home Screen from Safari, Continue (skipped inside the installed app)
      tutorial       once per account: a sample card that teaches the swipes (app.js runTutorial); nothing is sent.
                     The server is already backfilling what was just connected, so the first real cards are being
@@ -35,7 +36,7 @@
   }
 
   function screenFor(st) {
-    if (!st.steps.welcome) return 'welcome';
+    if (!st.steps.welcome || !st.name) return 'welcome';   // an account from before the name was asked is asked once
     if (!st.steps.install && !standalone()) return 'install';
     if (!st.steps.tutorial && window.runTutorial) return 'tutorial';
     if (!st.steps.notifications && standalone() && pushable() && Notification.permission !== 'denied') return 'notifications';
@@ -192,7 +193,7 @@
     app.classList.add('in-setup');
 
     return new Promise(resolve => {
-      let poll = null, shown = null;
+      let poll = null, shown = null, name = st.name || '';   // what's typed survives the re-render when a connection lands
       // a step only counts once the server has it: a save lost (say, to a deploy restarting the server) would play the
       // tutorial again on the next load, so it is retried for a while before going on without it
       const done = async step => {
@@ -230,7 +231,8 @@
         el.innerHTML = `
           <div class="setup-body">
             <h1>Welcome to Verdict</h1>
-            <p class="setup-lede">${g.offered === false ? 'Connect your Slack workspaces' : 'Connect your Equistamp, MAIP, and Gmail workspaces'}</p>
+            <p class="setup-lede">${g.offered === false ? 'Connect your Slack workspaces' : 'Connect your Slack workspaces and Gmail'}</p>
+            <label class="setup-name"><span>Your name</span><input type="text" autocomplete="name" autocapitalize="words" placeholder="First and last name" value="${esc(name)}" required></label>
             <div class="conns">
               ${g.connected ? row(ICON.google, 'Google', g.email) : g.offered === false ? '' : btn('/auth/google/start', ICON.google, 'Connect Google', g.configured)}
               ${ws.map(w => row(ICON.slack, w.name, 'Slack')).join('')}
@@ -239,7 +241,16 @@
             <p class="setup-error" role="alert" ${error ? '' : 'hidden'}>${esc(error)}</p>
           </div>
           <button class="setup-primary" type="button">${standalone() && !st.steps.tutorial && window.runTutorial ? 'Continue to Tutorial' : 'Continue'}</button>`;
-        el.querySelector('.setup-primary').onclick = () => { error = null; done('welcome'); };
+        const input = el.querySelector('.setup-name input'), go = el.querySelector('.setup-primary');
+        const ready = () => { name = input.value; go.disabled = !name.trim(); };
+        input.oninput = ready; ready();
+        go.onclick = async () => {
+          if (!name.trim()) return input.focus();
+          go.disabled = true;
+          try { st = await call('/api/setup/name', { name: name.trim() }); }
+          catch (_) { error = 'Couldn’t save your name. Try again.'; go.disabled = false; return show(); }
+          error = null; done('welcome');
+        };
         // an approval finished in another browser still shows up here
         poll = setInterval(async () => {
           try {

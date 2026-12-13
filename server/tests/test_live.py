@@ -94,6 +94,10 @@ def test_setup_steps_are_saved_per_account(live):
     st = c.get('/api/setup').json()
     assert st['steps'] == {'welcome': False, 'tutorial': False, 'install': False, 'notifications': False}
     assert st['google'] == {'configured': True, 'offered': True, 'connected': False, 'email': None, 'error': None, 'backfill': None}
+    assert st['name'] is None
+    assert c.post('/api/setup', json={'step': 'welcome'}).status_code == 400   # not without a name
+    assert c.post('/api/setup/name', json={'name': '  '}).status_code == 400
+    assert c.post('/api/setup/name', json={'name': ' Dana  Reyes '}).json()['name'] == 'Dana Reyes'
     assert c.post('/api/setup', json={'step': 'welcome'}).json()['steps']['welcome'] is True
     assert c.post('/api/setup', json={'step': 'bogus'}).status_code == 400
     assert c.get('/api/setup').json()['steps'] == {'welcome': True, 'tutorial': False, 'install': False, 'notifications': False}
@@ -443,3 +447,21 @@ def test_deck_fresh_polls_gmail_on_the_next_tick(live):
     assert a.engine._gmail_at > time.monotonic()                   # a plain read leaves the poll alone
     c.get('/api/deck?fresh=1')                                     # the logo was tapped
     assert a.engine._gmail_at <= time.monotonic()
+
+
+def test_prompts_are_written_for_the_owners_name(live):
+    from app import contract as C
+    from app.persona import personal
+    a, c = live
+    seen = []
+    a.llm.llm = type('Rec', (), {'call': lambda self, s, u, schema, model='sonnet': seen.append((s, u)) or {}})()
+    a.llm.call(C.FRAME_SYSTEM, 'Current time (Chris reviewing): now\nBURST:\n[1] Chris from sales: hi', {})
+    assert seen[-1] == (C.FRAME_SYSTEM, 'Current time (Chris reviewing): now\nBURST:\n[1] Chris from sales: hi')
+    c.post('/api/setup/name', json={'name': 'Dana Reyes'})
+    a.llm.call(C.FRAME_SYSTEM, 'Current time (Chris reviewing): now\nBURST:\n[1] Chris from sales: hi', {})
+    s, u = seen[-1]
+    assert 'Chris' not in s and 'EquiStamp' not in s and C.ROSTER not in s and 'Dana Reyes personally' in s
+    assert u == 'Current time (Dana Reyes reviewing): now\nBURST:\n[1] Chris from sales: hi'   # messages untouched
+    for p in (C.REVIEW_SYSTEM, C.ROUTE_SYSTEM, C.VOICE_SYSTEM, C.ASK_SYSTEM):
+        out = personal(p, 'Dana', True)
+        assert 'Chris' not in out and 'EquiStamp' not in out, out
