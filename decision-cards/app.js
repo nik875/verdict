@@ -1838,15 +1838,19 @@ $('#sim')?.addEventListener('click', async e => {
 if (DEV) { showSim(); setInterval(showSim, 15000); }
 navigator.serviceWorker?.addEventListener('message', e => { if (e.data?.type === 'open-card') refreshDeck(); });
 setInterval(refreshDeck, 10000);
-// a newer build on the server: reload between cards, so an open tab never runs old code against new cards
-setInterval(async () => {
-  if (S && (S.locked || S.tutorial)) return;
+// a newer build on the server: reload between cards, so an open tab never runs old code against new cards. The end
+// screen and "Reading your messages…" leave the deck locked but are idle, so they reload too. A phone app that was in
+// the background checks as soon as it's back, since its timers didn't run while it was away.
+async function checkBuild() {
+  if (S && (S.locked && !app.classList.contains('finished') || S.tutorial)) return;
   try {
     const r = await fetch('/api/build', { cache: 'no-store' });
     const { build } = await r.json();
     if (build && document.documentElement.dataset.build && build !== document.documentElement.dataset.build) location.reload();
   } catch (_) {}
-}, 15000);
+}
+setInterval(checkBuild, 15000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkBuild(); });
 // production: setup first (it includes the tutorial). Dev, or anyone: ?tutorial shows it before the deck.
 const wantTutorial = new URLSearchParams(location.search).has('tutorial');
 if (wantTutorial) { const q = new URLSearchParams(location.search); q.delete('tutorial'); history.replaceState(null, '', location.pathname + (q.size ? '?' + q : '')); }
