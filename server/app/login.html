@@ -37,6 +37,15 @@
   button:active { opacity: .85; }
   .error { margin: 0; color: var(--red); font-size: 14px; text-align: center; }
   .error[hidden] { display: none; }
+  .field { display: grid; gap: 6px; }
+  .pw { position: relative; }
+  .pw input { padding-right: 76px; }
+  .pw input::-ms-reveal, .pw input::-ms-clear { display: none; }
+  .pw .show {
+    position: absolute; top: 50%; right: 6px; transform: translateY(-50%); margin: 0; padding: 9px 10px;
+    background: none; color: var(--muted); font: 500 14px/1 inherit; font-family: inherit; border-radius: 8px;
+  }
+  .pw .show:focus-visible { outline: 2px solid var(--gold); }
 </style>
 </head>
 <body>
@@ -47,10 +56,26 @@
   <label>Username
     <input name="username" value="{{username}}" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required autofocus>
   </label>
-  <label>Password
-    <input name="password" type="password" autocomplete="current-password" required>
-  </label>
+  <div class="field">
+  <label for="password">Password</label>
+  <div class="pw">
+    <input id="password" name="password" type="password" autocomplete="current-password" required>
+    <button type="button" class="show" aria-controls="password" aria-pressed="false">Show</button>
+  </div>
+  </div>
   <button type="submit">Sign in</button>
 </form>
+<script>
+  const pw = document.getElementById('password'), show = document.querySelector('.show');
+  show.addEventListener('click', () => {
+    const on = pw.type === 'password';
+    pw.type = on ? 'text' : 'password';
+    show.textContent = on ? 'Hide' : 'Show';
+    show.setAttribute('aria-pressed', String(on));
+    pw.focus();
+  });
+  // never submit with the password visible, so the browser saves it as a password, not a plain text field
+  document.querySelector('form').addEventListener('submit', () => { pw.type = 'password'; });
+</script>
 </body>
 </html>
