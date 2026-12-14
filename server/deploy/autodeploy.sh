@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Runs on the VM, as root, every 30 seconds (verdict-update.timer): keep the site on the latest origin/main.
 #
-# /var/lib/verdict/repo is a clone of the public repo. When origin/main moves, its server/, decision-cards/ and eval/ are
+# /var/lib/verdict/repo is a clone of the (private) repo, fetched over SSH with a read-only deploy key that provision.sh
+# set up (/root/.ssh/verdict_deploy). When origin/main moves, its server/, decision-cards/ and eval/ are
 # copied into /opt/verdict (the database in server/data, the venv, the roster and the Claude sign-in are left alone),
 # requirements are installed if they changed, and the app restarts. If the new build doesn't answer within 30 seconds,
 # the previous one is put back. The same as scripts/serve-main.sh on the dev box, but in live mode.
@@ -10,11 +11,12 @@
 #   systemctl stop verdict-update.timer  pause it (deploy.sh still works by hand)
 set -euo pipefail
 REPO=/var/lib/verdict/repo   # root's, outside /opt/verdict (which belongs to the verdict user)
-URL=${VERDICT_REPO:-https://github.com/nik875/verdict.git}
+URL=${VERDICT_REPO:-git@github.com:nik875/verdict.git}
 STATE=/opt/verdict/deployed.sha
 
 mkdir -p "$(dirname $REPO)"
 [ -d $REPO/.git ] || git clone -q --no-checkout "$URL" $REPO
+[ "$(git -C $REPO remote get-url origin)" = "$URL" ] || git -C $REPO remote set-url origin "$URL"   # e.g. an old https clone
 git -C $REPO fetch -q origin main
 want=$(git -C $REPO rev-parse FETCH_HEAD)
 have=$(cat $STATE 2>/dev/null || true)

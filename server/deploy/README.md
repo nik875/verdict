@@ -19,7 +19,11 @@ It also confirms the Google and Slack keys are accepted, without anyone signing 
 1. Create the VM (Ubuntu 24.04, your SSH key). Note its IP.
 2. DNS: an `A` record `<domain> → <IP>`. If the domain is on Cloudflare, turn the proxy off so Caddy can get its
    certificate.
-3. `server/deploy/provision.sh root@<IP> <domain>`
+3. `server/deploy/provision.sh root@<IP> <domain>`. The repo is private, so the VM pulls it over SSH with its own
+   **read-only deploy key** (`/root/.ssh/verdict_deploy`, made on the VM; GitHub's host keys are checked against
+   their published fingerprints). With `gh` signed in, provision.sh adds the key to the repo itself; otherwise it
+   prints the public key: add it at github.com/nik875/verdict → Settings → Deploy keys, "Allow write access" off.
+   Never copy the private key off the VM.
 4. Wait about a minute: the VM deploys origin/main on its own (`ssh root@<IP> journalctl -u verdict-update -f`).
    `server/deploy/set-env.sh root@<IP>` runs the check, which shows `FAIL` for Google and Slack until steps 2 and 3.
 5. `server/deploy/add-user.sh root@<IP> chris`. This is the username and password Chris gets.
