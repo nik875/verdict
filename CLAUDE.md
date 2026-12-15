@@ -41,8 +41,7 @@ Several Claude sessions work on this repo at once. These rules keep their work f
   agents' intent), `git rebase --continue`, and run it again.
 - Land each finished change as soon as it is done, not in one batch at the end. Smaller landings mean fewer conflicts
   between agents.
-- A session is not finished until its worktree is clean and has nothing ahead of `origin/main`. A Stop hook
-  (`.claude/hooks/unlanded-work-guard.sh`) enforces this. If landing is truly blocked (a decision only the user can
+- A session is not finished until its worktree is clean and has nothing ahead of `origin/main`. If landing is truly blocked (a decision only the user can
   make, or a conflict with someone else's work you can't resolve), say exactly why in the final report with
   `needs input:`. Don't leave the work behind without saying so.
 - Never force-push `main` and never rewrite its history. Fix a bad landing with a new commit.
