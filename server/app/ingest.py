@@ -2,9 +2,9 @@
 
 - Slack: `slack_event` takes an Events API payload (event_callback) exactly as Slack POSTs it to /slack/events.
 - Gmail: `gmail_poll` reads users.history.list from the stored historyId.
-- First install: `backfill` loads the last 60 days of each conversation as context (enough to tell a regular
-  correspondent from a stranger), and leaves only today's messages
-  that Chris hasn't answered for the pipeline (APP-SPEC "First install").
+- First install: `backfill` loads the last 60 days of Gmail as context (enough to tell a regular correspondent from a
+  stranger), and leaves only today's emails that Chris hasn't answered for the pipeline (APP-SPEC "First install").
+  Slack has no backfill: it starts at install (Slack throttles history reads too hard to load a workspace).
 
 Every message is stored with a stable id built from its platform coordinates. The app's own sends are recognised by
 that id (the outbox records it), so they never count as Chris replying himself.
@@ -156,8 +156,8 @@ def gmail_poll(db, conn) -> int:
 
 
 def backfill(db, conn, now: D.datetime, context_days: int = 60, accounts: list[str] | None = None) -> int:
-    """First connection of a source. Load each conversation's recent history; only today's unanswered inbound stays
-    for the pipeline. `accounts` limits it to the sources just connected (default: all of them, the first install).
+    """First connection of a source. Load Gmail's recent history; only today's unanswered inbound stays for the
+    pipeline. Slack's history isn't read (see below). `accounts` limits it to the sources just connected (default: all of them, the first install).
 
     Rows go in already handled, and only today's unanswered ones are released at the end, so a pipeline running
     meanwhile (production backfills in the background) never frames a message that turns out to be answered."""
@@ -169,18 +169,9 @@ def backfill(db, conn, now: D.datetime, context_days: int = 60, accounts: list[s
         if allowed(db, row['account'], row['conv_id']) and _insert(db, dict(row, handled=1)):
             added.append(row['id'])
 
-    for sa in list(conn.slack.values()):
-        if accounts is not None and sa.account not in accounts:
-            continue
-        chans = sorted(sa.channels.values(), key=lambda c: (not c.get('is_im'), not c.get('is_mpim')))  # DMs first
-        for ch in chans:
-            if ch.get('is_member') is False or ch.get('is_archived'):
-                continue
-            r = sa.client.call('conversations.history', channel=ch['id'], oldest=f'{since.timestamp():.6f}', limit=200)
-            for ev in reversed(r.get('messages', [])):
-                if ev.get('subtype') in SKIP_SUBTYPES or 'ts' not in ev:
-                    continue
-                keep(slack_row(sa, ch['id'], ev))
+    # Slack history is not read: Slack throttles conversations.history hard for apps outside its Marketplace (a
+    # request a minute, 15 messages each), so a new workspace's history can't be loaded in any useful time. Slack
+    # starts at install: its events from then on are what the pipeline sees, context included.
     if conn.google and (accounts is None or conn.email_account in accounts):
         prof = conn.google.gmail_profile()
         for ref in conn.google.gmail_list(int(since.timestamp())).get('messages', []):

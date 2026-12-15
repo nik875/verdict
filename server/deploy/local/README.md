@@ -108,8 +108,8 @@ Steps 3 to 5 are the user's, on their Mac.
    gap between making the app and the install) Slack turns the app's events off. At api.slack.com/apps → the app →
    Event Subscriptions: if it says the URL isn't verified or events are off, switch Enable Events on, then Retry and
    Save Changes. Nothing on the Mac can check this, since reading an app's settings takes the operator's own Slack
-   app configuration token. Without events, nothing new becomes a card: Verdict reads only the history it backfilled
-   when Slack was connected.
+   app configuration token. Without events, Verdict sees nothing from Slack at all: it doesn't read Slack history, only
+   the events from install on.
 
 Then the user opens the address on their phone: the Cloudflare email code, then Verdict's sign-in, Connect Slack, Add
 to Home Screen, notifications.

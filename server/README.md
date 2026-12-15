@@ -60,8 +60,9 @@ Live mode, connectors (`app/live/`; the one-time Slack and Google app setup is i
   is `claude`).
 
 A connector that's not configured shows as "Not set up on this server yet" on the welcome screen. `python -m app.live.check` says which settings are missing and checks that Google and Slack accept the keys. `python -m app.live.check slack-manifest <PUBLIC_URL>` prints the Slack app to paste into api.slack.com. Deploying: `deploy/README.md`. Gmail is polled
-every 30 seconds; Slack arrives through the Events API. Connecting a source backfills the last 7 days in the
-background (DMs first), and only today's unanswered messages become cards.
+every 30 seconds; Slack arrives through the Events API. Connecting Gmail backfills its recent history in the
+background, and only today's unanswered emails become cards. Slack starts at install: its history isn't read (Slack
+throttles history reads for apps outside its Marketplace), so only messages from then on are seen.
 
 Environment variables:
 

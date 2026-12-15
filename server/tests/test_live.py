@@ -18,7 +18,6 @@ from app.live.app import Config, LiveApp
 from app.live.google_http import GoogleHTTP, body_text
 from app.live.slack_http import SlackHTTP
 from app.stubs.llm_stub import StubLLM
-from app.timeutil import local, local_midnight
 
 pytestmark = pytest.mark.no_data
 NOW = D.datetime.now(D.timezone.utc)
@@ -29,7 +28,9 @@ def ts(dt):
 
 
 class FakeSlack:
-    """Chris (U1) in one workspace with a DM from Ann (U2): one message yesterday, one today he answered, one after."""
+    made: list = []
+    """Chris (U1) in one workspace with a DM from Ann (U2): one message two days ago, one today he answered, one after.
+    The app never reads this history (Slack starts at install); it's there to show that."""
 
     def __init__(self, token):
         self.token = token
@@ -40,6 +41,7 @@ class FakeSlack:
             {'type': 'message', 'user': 'U2', 'text': 'can you approve the budget?', 'ts': ts(NOW - D.timedelta(minutes=5))},
         ]}
         self.calls = []
+        FakeSlack.made.append(self)
 
     def call(self, method, **p):
         self.calls.append(method)
@@ -112,10 +114,8 @@ def test_notifications_switch(live):
     assert c.post('/api/push/enabled', json={'on': True}).json() == {'on': True}
 
 
-def test_slack_oauth_connects_and_backfills(live, monkeypatch):
+def test_slack_oauth_connects_and_starts_at_install(live, monkeypatch):
     a, c = live
-    if local(NOW) - local_midnight(NOW) < D.timedelta(minutes=31):
-        pytest.skip('the fake history needs 30 minutes of today (Central)')
     r = c.get('/auth/slack/start')
     assert r.status_code == 303
     url = httpx.URL(r.headers['location'])
@@ -148,10 +148,9 @@ def test_slack_oauth_connects_and_backfills(live, monkeypatch):
     row = a.db.one("SELECT secret FROM accounts WHERE key='slack:T1'")
     assert 'xoxp-1' not in row['secret'] and a.vault.secret('slack:T1')['token'] == 'xoxp-1'
 
-    # backfill: context is stored; only today's unanswered message is left for the pipeline
-    msgs = {m['text']: m for m in a.db.all('SELECT text, handled, is_chris FROM messages')}
-    assert set(msgs) == {'old', 'answered?', 'yes', 'can you approve the budget?'}
-    assert [t for t, m in msgs.items() if not m['handled']] == ['can you approve the budget?']
+    # Slack starts at install: no history is read (Slack throttles it), so nothing from before is stored or framed
+    assert a.db.all('SELECT text FROM messages') == []
+    assert 'conversations.history' not in sum((s.calls for s in FakeSlack.made), [])
 
     # Connect another workspace preselects the one not connected yet
     url = httpx.URL(c.get('/auth/slack/start', params={'another': 1}).headers['location'])
